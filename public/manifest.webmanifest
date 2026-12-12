@@ -1,0 +1,9 @@
+{
+  "name": "CafeHub",
+  "short_name": "CafeHub",
+  "start_url": "/demo",
+  "display": "standalone",
+  "background_color": "#FDF9F1",
+  "theme_color": "#4A2311",
+  "icons": [{ "src": "/favicon.ico", "sizes": "64x64", "type": "image/x-icon" }]
+}

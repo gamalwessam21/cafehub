@@ -1,0 +1,86 @@
+[
+  {
+    "capability": "code",
+    "source": "code archive (TanStack Start, React 19, Tailwind v4)",
+    "outcome": "migrate",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "schema",
+    "source": "none - frontend-only prototype, zustand store persisted in localStorage",
+    "outcome": "not_applicable",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "records",
+    "source": "none - demo seed data in src/lib/demo/seed.ts",
+    "outcome": "preserve seed in code",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "auth identities",
+    "source": "none - demo account switcher, no real accounts",
+    "outcome": "preserve demo switcher",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "authorization",
+    "source": "client-side RoleGate over demo roles",
+    "outcome": "preserve",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "uploaded file bytes",
+    "source": "26 landing images served publicly by https://cafehub-business-flow.lovable.app; 12 menu JPGs in archive",
+    "outcome": "12 menu JPGs migrated; all 26 original landing images downloaded from the live site and re-uploaded as project assets (generated replacements removed)",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "external providers",
+    "source": "none detected",
+    "outcome": "not_applicable",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "public endpoints, callbacks, webhooks",
+    "source": "none detected",
+    "outcome": "not_applicable",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "schedules",
+    "source": "none detected",
+    "outcome": "not_applicable",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "secrets",
+    "source": "no environment variables",
+    "outcome": "not_applicable",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "cutover",
+    "source": "n/a",
+    "outcome": "publish when ready",
+    "status": "pending",
+    "next_action": "user publishes"
+  },
+  {
+    "capability": "verification",
+    "source": "n/a",
+    "outcome": "build OK, 20 tests pass, /, /demo, /owner, /staff, /admin, /login, /get-started, /t/$tableId open in browser",
+    "status": "verified",
+    "next_action": "re-check landing once images arrive"
+  }
+]

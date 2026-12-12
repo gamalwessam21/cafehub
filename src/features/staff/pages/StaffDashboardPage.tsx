@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { BellRing, Check, ConciergeBell, PlusCircle, Volume2, VolumeX, Wifi } from "lucide-react";
+import { toast } from "sonner";
+import { PageHeader } from "@/shared/components/layouts/PageHeader";
+import { StatusBadge } from "@/shared/components/ui/StatusBadge";
+import { OrderDetailSheet } from "@/components/orders/OrderDetail";
+import { useNewOrderAlert } from "../hooks/useNewOrderAlert";
+import { Button } from "@/shared/components/ui/button";
+import { useI18n } from "@/i18n";
+import { demo } from "@/state/demo/store";
+import { billSummary } from "@/state/demo/selectors";
+import { startOfDay } from "@/state/demo/util";
+import type { Order } from "@/state/demo/types";
+import { cn } from "@/shared/utils/cn";
+import { useStaffScope } from "../hooks/scope";
+import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
+import { resolveDomainSource } from "@/backend/config/data-source.config";
+import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { useAcceptOrderMutation } from "@/backend/query/use-api-mutations";
+import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
+import { ApiError } from "@/backend/errors/api-error";
+
+const COLS = [
+  { key: "pending", en: "New", ar: "جديدة" },
+  { key: "progress", en: "In progress", ar: "قيد التنفيذ" },
+  { key: "ready", en: "Ready to serve", ar: "جاهزة للتقديم" },
+  { key: "served", en: "Served today", ar: "قُدّمت اليوم" },
+] as const;
+
+export function StaffDashboardPage() {
+  const { t, L, money, relative, lang } = useI18n();
+  const { data, branch } = useStaffScope();
+  const isApi = resolveDomainSource("staff") === "api";
+  const slug = getActiveTenantSlug();
+  const ordersQuery = useTenantOrdersQuery(slug, isApi);
+  const acceptMut = useAcceptOrderMutation(slug ?? "");
+  const [open, setOpen] = useState<string | null>(null);
+  const [sound, setSound] = useState(true);
+  const [mobileCol, setMobileCol] = useState<(typeof COLS)[number]["key"]>("pending");
+
+  if (isApi) {
+    const errMsg = !slug
+      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+      : ordersQuery.error instanceof ApiError
+        ? ordersQuery.error.toUserMessage(lang)
+        : ordersQuery.isError
+          ? t("Failed to load orders.", "تعذر تحميل الطلبات.")
+          : null;
+    const apiOrders = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
+    return (
+      <>
+        <PageHeader title={t("Live orders", "الطلبات المباشرة")} description={t("Live orders synced from CafeHub backend.", "الطلبات المباشرة المتزامنة مع خادم CafeHub.")} />
+        <ApiStatusBanner isLoading={ordersQuery.isLoading} errorMessage={errMsg} onRetry={() => void ordersQuery.refetch()} />
+        <div className="surface-card divide-y">
+          {apiOrders.map((o) => (
+            <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+              <div>
+                <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""}</p>
+                <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={o.status} />
+                {slug && /pending/i.test(o.status) && (
+                  <Button
+                    size="sm"
+                    disabled={acceptMut.isPending}
+                    onClick={() =>
+                      acceptMut.mutate(o.id, {
+                        onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
+                        onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
+                      })
+                    }
+                  >
+                    <Check />
+                    {t("Accept", "قبول")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+  const today = data.orders.filter((o) => o.branchId === branch.id && new Date(o.createdAt).getTime() >= startOfDay(Date.now()));
+  const pending = today.filter((o) => o.status === "pending");
+  const flash = useNewOrderAlert(pending.length, sound);
+  const col = (k: string) => today.filter((o) => (k === "pending" ? o.status === "pending" : k === "progress" ? o.status === "accepted" || o.status === "preparing" : o.status === k)).sort((a, b) => (k === "served" ? b.createdAt.localeCompare(a.createdAt) : a.createdAt.localeCompare(b.createdAt)));
+  const cashWaiting = data.payments.filter((p) => p.status === "pending" && p.method === "cash" && today.some((o) => o.billId === p.billId));
+
+  const Card = ({ o }: { o: Order }) => {
+    const s = billSummary(data, o.billId)!;
+    return (
+      <li className="row-in">
+        <div className={cn("surface-card p-3.5 transition-shadow", o.status === "pending" && "border-warning/60 ring-2 ring-warning/25")}>
+          <button className="w-full text-start" onClick={() => setOpen(o.id)}>
+            <div className="flex items-center justify-between gap-2"><p className="text-lg font-bold">{t("Table", "طاولة")} {data.tables.find((x) => x.id === o.tableId)?.label}</p><span className="num text-xs text-muted-foreground">#{o.number}</span></div>
+            <p className="text-xs text-muted-foreground">{relative(o.createdAt)}{o.customerName && ` · ${o.customerName}`}</p>
+            <ul className="mt-2 space-y-0.5 text-sm">{o.items.slice(0, 4).map((i) => <li key={i.id} className="flex justify-between gap-2"><span className="truncate">{i.qty}× {L(i.name)}</span>{o.status !== "pending" && <span className={cn("size-2 shrink-0 self-center rounded-full", i.lineStatus === "ready" ? "bg-success" : i.lineStatus === "preparing" ? "bg-secondary" : "bg-muted-foreground/40")} />}</li>)}{o.items.length > 4 && <li className="text-xs text-muted-foreground">+{o.items.length - 4}</li>}</ul>
+            {o.wifi.length > 0 && <p className="mt-1 inline-flex items-center gap-1 text-xs text-info"><Wifi className="size-3" />{L(o.wifi[0].name)}</p>}
+          </button>
+          <div className="mt-3 flex items-center gap-2 border-t pt-3">
+            <span className="num text-sm font-bold">{money(o.total)}</span>
+            <span className={cn("text-[11px] font-semibold", s.fullyPaid ? "text-success" : "text-warning")}>{s.fullyPaid ? t("Paid", "مدفوع") : t("Unpaid", "غير مدفوع")}</span>
+            <div className="ms-auto flex gap-1.5">
+              {o.status === "pending" && <><Button size="sm" variant="ghost" onClick={() => setOpen(o.id)}>{t("Review", "مراجعة")}</Button><Button size="sm" variant="success" onClick={() => { demo.acceptOrder(o.id); toast.success(t(`#${o.number} accepted — ticket sent`, `تم قبول #${o.number} وإرسال التذكرة`)); }}><Check />{t("Accept", "قبول")}</Button></>}
+              {o.status === "ready" && <Button size="sm" onClick={() => { demo.markServed(o.id); toast.success(t("Handed over", "تم التسليم")); }}><ConciergeBell />{t("Served", "تم")}</Button>}
+            </div>
+          </div>
+        </div>
+      </li>
+    );
+  };
+
+  return (
+    <>
+      <PageHeader title={t("Live orders", "الطلبات المباشرة")} description={`${L(branch.name)} · ${t("today", "اليوم")}`}
+        actions={<>
+          <Button variant="ghost" size="icon" onClick={() => setSound(!sound)} aria-pressed={sound} aria-label={sound ? t("Mute alerts", "كتم التنبيه") : t("Unmute alerts", "تشغيل التنبيه")}>{sound ? <Volume2 /> : <VolumeX />}</Button>
+          <Button asChild><Link to="/staff/new-order"><PlusCircle />{t("Assisted order", "طلب لعميل")}</Link></Button>
+        </>} />
+      {flash && <div role="status" className="row-in mb-4 flex items-center gap-3 rounded-2xl bg-warning-soft p-3 text-sm font-semibold text-warning"><BellRing className="icon-pop size-5" />{t("New order received!", "وصل طلب جديد!")}</div>}
+      {cashWaiting.length > 0 && (
+        <Link to="/staff/bills" className="row-in mb-4 flex items-center gap-3 rounded-2xl border border-info/30 bg-info-soft p-3 text-sm text-info">
+          <BellRing className="size-5" /><span className="flex-1 font-semibold">{t(`${cashWaiting.length} guest(s) waiting to pay cash`, `${cashWaiting.length} ضيف ينتظر الدفع نقدًا`)}</span><span className="text-xs underline">{t("Go to bills", "الفواتير")}</span>
+        </Link>
+      )}
+      <div className="mb-3 flex gap-1 overflow-x-auto rounded-xl bg-muted p-1 lg:hidden">
+        {COLS.map((c) => <button key={c.key} onClick={() => setMobileCol(c.key)} className={cn("press flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold", mobileCol === c.key ? "bg-card shadow-card" : "text-muted-foreground")}>{t(c.en, c.ar)} <span className="num">({col(c.key).length})</span></button>)}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-4">
+        {COLS.map((c) => (
+          <section key={c.key} className={cn("min-w-0", mobileCol !== c.key && "hidden lg:block")} aria-label={t(c.en, c.ar)}>
+            <div className="mb-3 hidden items-center justify-between lg:flex"><h2 className="font-bold">{t(c.en, c.ar)}</h2><StatusBadge status={c.key === "progress" ? "preparing" : c.key} label={String(col(c.key).length)} /></div>
+            <ul className="space-y-3">{col(c.key).slice(0, c.key === "served" ? 8 : 50).map((o) => <Card key={o.id} o={o} />)}</ul>
+            {col(c.key).length === 0 && <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">{t("Nothing here", "لا يوجد")}</p>}
+          </section>
+        ))}
+      </div>
+      <OrderDetailSheet orderId={open} onOpenChange={(v) => !v && setOpen(null)} />
+    </>
+  );
+}

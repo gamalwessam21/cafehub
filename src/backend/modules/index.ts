@@ -1,0 +1,15 @@
+export * as adminService from "./admin.service";
+export * as adminAuthService from "./admin-auth.service";
+export * as attendanceService from "./attendance.service";
+export * as branchesService from "./branches.service";
+export * as guestService from "./guest.service";
+export * as inventoryService from "./inventory.service";
+export * as menuService from "./menu.service";
+export * as onboardingService from "./onboarding.service";
+export * as ordersService from "./orders.service";
+export * as printingService from "./printing.service";
+export * as staffService from "./staff.service";
+export * as tablesService from "./tables.service";
+export * as tenantAuthService from "./tenant-auth.service";
+export * as tenantProfileService from "./tenant-profile.service";
+export * as wifiService from "./wifi.service";
