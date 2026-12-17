@@ -26,7 +26,8 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantStaffQuery } from "@/backend/query/use-api-queries";
+import { useTenantBranchesQuery, useTenantStaffQuery } from "@/backend/query/use-api-queries";
+import { useCreateStaffMutation, useDeactivateStaffMutation, useReactivateStaffMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerStaffPage() {
@@ -35,7 +36,13 @@ export function OwnerStaffPage() {
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
   const staffQuery = useTenantStaffQuery(slug, isApi);
+  const branchesQuery = useTenantBranchesQuery(slug, isApi);
+  const createStaffMut = useCreateStaffMutation(slug ?? "");
+  const deactivateMut = useDeactivateStaffMutation(slug ?? "");
+  const reactivateMut = useReactivateStaffMutation(slug ?? "");
   const [q, setQ] = useState("");
+  const [apiNewOpen, setApiNewOpen] = useState(false);
+  const [apiForm, setApiForm] = useState({ fullName: "", email: "", phoneNumber: "", branchId: "", password: "" });
 
   if (isApi) {
     const errMsg = !slug
@@ -46,25 +53,92 @@ export function OwnerStaffPage() {
           ? t("Failed to load staff.", "تعذر تحميل الموظفين.")
           : null;
     const apiStaff = staffQuery.data?.items ?? [];
+    const apiBranches = branchesQuery.data?.items ?? [];
     return (
       <>
-        <PageHeader title={t("Staff", "الموظفون")} description={t("Live staff directory from CafeHub backend.", "دليل الموظفين المباشر من خادم CafeHub.")} />
+        <PageHeader
+          title={t("Staff", "الموظفون")}
+          description={t("Live staff directory from CafeHub backend.", "دليل الموظفين المباشر من خادم CafeHub.")}
+          actions={
+            slug ? (
+              <Button onClick={() => { setApiForm({ fullName: "", email: "", phoneNumber: "", branchId: apiBranches[0]?.id ?? "", password: "" }); setApiNewOpen(true); }}>
+                <Plus />{t("Add staff", "إضافة موظف")}
+              </Button>
+            ) : undefined
+          }
+        />
         <ApiStatusBanner isLoading={staffQuery.isLoading} errorMessage={errMsg} onRetry={() => void staffQuery.refetch()} />
         {!staffQuery.isLoading && !staffQuery.isError && apiStaff.length === 0 ? (
           <EmptyState icon={Users} title={t("No staff members found", "لا يوجد موظفون")} />
         ) : (
           <div className="surface-card divide-y">
             {apiStaff.map((s) => (
-              <div key={s.id} className="flex items-center justify-between px-4 py-3 text-sm">
+              <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                 <div>
                   <p className="font-semibold">{s.fullName}</p>
-                  <p className="text-xs text-muted-foreground" dir="ltr">{s.email}</p>
+                  <p className="text-xs text-muted-foreground" dir="ltr">{s.email} · {s.branchName}</p>
                 </div>
-                <StatusBadge status={s.isActive ? "active" : "inactive"} />
+                <div className="flex items-center gap-3">
+                  <StatusBadge status={s.isActive ? "active" : "inactive"} />
+                  {slug && (
+                    <Switch
+                      checked={s.isActive}
+                      disabled={deactivateMut.isPending || reactivateMut.isPending}
+                      onCheckedChange={(checked) => {
+                        const mut = checked ? reactivateMut : deactivateMut;
+                        mut.mutate(s.id, {
+                          onSuccess: () => toast.success(checked ? t("Staff activated", "تم تفعيل الموظف") : t("Staff deactivated", "تم إيقاف الموظف")),
+                          onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Update failed", "فشل التحديث")),
+                        });
+                      }}
+                    />
+                  )}
+                </div>
               </div>
             ))}
           </div>
         )}
+        <Sheet open={apiNewOpen} onOpenChange={setApiNewOpen}>
+          <SheetContent className="overflow-y-auto">
+            <SheetHeader><SheetTitle>{t("Add staff member", "إضافة موظف")}</SheetTitle></SheetHeader>
+            <form
+              className="mt-5 space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const targetBranch = apiForm.branchId || apiBranches[0]?.id || "";
+                if (!apiForm.fullName.trim() || !/^\S+@\S+\.\S+$/.test(apiForm.email) || apiForm.password.length < 6 || !targetBranch) {
+                  toast.error(t("Enter name, valid email, branch, and password (6+ chars).", "أدخل الاسم وبريدًا صحيحًا والفرع وكلمة مرور (6+ أحرف)."));
+                  return;
+                }
+                createStaffMut.mutate(
+                  {
+                    fullName: apiForm.fullName.trim(),
+                    email: apiForm.email.trim(),
+                    phoneNumber: apiForm.phoneNumber.trim() || null,
+                    branchId: targetBranch,
+                    password: apiForm.password,
+                  },
+                  {
+                    onSuccess: () => { toast.success(t("Staff member created", "تم إنشاء حساب الموظف")); setApiNewOpen(false); },
+                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create staff.", "تعذر إنشاء الموظف.")),
+                  },
+                );
+              }}
+            >
+              <Field label={t("Full name", "الاسم الكامل")} required><Input value={apiForm.fullName} onChange={(e) => setApiForm((x) => ({ ...x, fullName: e.target.value }))} /></Field>
+              <Field label={t("Email", "البريد الإلكتروني")} required><Input type="email" dir="ltr" value={apiForm.email} onChange={(e) => setApiForm((x) => ({ ...x, email: e.target.value }))} /></Field>
+              <Field label={t("Phone", "الهاتف")}><Input dir="ltr" value={apiForm.phoneNumber} onChange={(e) => setApiForm((x) => ({ ...x, phoneNumber: e.target.value }))} /></Field>
+              <Field label={t("Branch", "الفرع")} required>
+                <Select value={apiForm.branchId || apiBranches[0]?.id || ""} onValueChange={(v) => setApiForm((x) => ({ ...x, branchId: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{apiBranches.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+              <Field label={t("Initial password", "كلمة المرور")} required><Input type="password" value={apiForm.password} onChange={(e) => setApiForm((x) => ({ ...x, password: e.target.value }))} /></Field>
+              <Button type="submit" className="w-full" disabled={createStaffMut.isPending}>{createStaffMut.isPending ? t("Creating…", "جارٍ الإنشاء…") : t("Create staff account", "إنشاء حساب الموظف")}</Button>
+            </form>
+          </SheetContent>
+        </Sheet>
       </>
     );
   }

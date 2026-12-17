@@ -1,4 +1,4 @@
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/shared/components/layouts/PageHeader";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
@@ -10,7 +10,7 @@ import { useI18n } from "@/i18n";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantOrdersQuery } from "@/backend/query/use-api-queries";
-import { useAcceptOrderMutation } from "@/backend/query/use-api-mutations";
+import { useAcceptOrderMutation, useRejectOrderMutation } from "@/backend/query/use-api-mutations";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -21,6 +21,7 @@ export function OwnerOrdersPage({ order }: { order?: string }) {
   const slug = getActiveTenantSlug();
   const ordersQuery = useTenantOrdersQuery(slug, isApi);
   const acceptMut = useAcceptOrderMutation(slug ?? "");
+  const rejectMut = useRejectOrderMutation(slug ?? "");
 
   if (isApi) {
     const items = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
@@ -46,19 +47,38 @@ export function OwnerOrdersPage({ order }: { order?: string }) {
                 <div className="flex items-center gap-2">
                   <StatusBadge status={o.status} />
                   {slug && /pending/i.test(o.status) && (
-                    <Button
-                      size="sm"
-                      disabled={acceptMut.isPending}
-                      onClick={() =>
-                        acceptMut.mutate(o.id, {
-                          onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
-                          onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
-                        })
-                      }
-                    >
-                      {acceptMut.isPending ? <Loader2 className="animate-spin" /> : <Check />}
-                      {t("Accept", "قبول")}
-                    </Button>
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={acceptMut.isPending || rejectMut.isPending}
+                        onClick={() =>
+                          acceptMut.mutate(o.id, {
+                            onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
+                            onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
+                          })
+                        }
+                      >
+                        {acceptMut.isPending ? <Loader2 className="animate-spin" /> : <Check />}
+                        {t("Accept", "قبول")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={acceptMut.isPending || rejectMut.isPending}
+                        onClick={() =>
+                          rejectMut.mutate(
+                            { orderId: o.id, body: { reason: "Unavailable" } },
+                            {
+                              onSuccess: () => toast.success(t("Order rejected", "تم رفض الطلب")),
+                              onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Reject failed", "فشل رفض الطلب")),
+                            },
+                          )
+                        }
+                      >
+                        <X />
+                        {t("Reject", "رفض")}
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>

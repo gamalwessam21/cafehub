@@ -17,6 +17,7 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantAttendanceQuery } from "@/backend/query/use-api-queries";
+import { useAttendanceScanMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function StaffAttendancePage({ b, t: token }: { b?: string; t?: string }) {
@@ -24,6 +25,7 @@ export function StaffAttendancePage({ b, t: token }: { b?: string; t?: string })
   const isApi = resolveDomainSource("staff") === "api";
   const slug = getActiveTenantSlug();
   const attQ = useTenantAttendanceQuery(slug, isApi);
+  const scanMut = useAttendanceScanMutation(slug ?? "");
   const search = { b, t: token };
   const { data, staff, branch } = useStaffScope();
   const [code, setCode] = useState(search.t ?? "");
@@ -43,7 +45,28 @@ export function StaffAttendancePage({ b, t: token }: { b?: string; t?: string })
       <>
         <PageHeader title={t("Attendance", "الحضور")} description={t("Live attendance history from CafeHub backend.", "سجل الحضور المباشر من خادم CafeHub.")} />
         <ApiStatusBanner isLoading={attQ.isLoading} errorMessage={errMsg} onRetry={() => void attQ.refetch()} />
-        <div className="surface-card divide-y">
+        {slug && (
+          <Section title={t("Scan / Check in", "مسح كود الحضور")}>
+            <form
+              className="flex flex-wrap gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!code.trim()) { toast.error(t("Enter attendance token.", "أدخل كود الحضور.")); return; }
+                scanMut.mutate(
+                  { token: code.trim() },
+                  {
+                    onSuccess: (res) => { toast.success(`${t("Recorded", "تم التسجيل")}: ${res.status}`); setCode(""); },
+                    onError: (er) => toast.error(er instanceof ApiError ? er.toUserMessage(lang) : t("Scan failed.", "فشل مسح الكود.")),
+                  },
+                );
+              }}
+            >
+              <Input dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("Attendance QR token", "كود QR الحضور")} className="max-w-xs" />
+              <Button type="submit" disabled={scanMut.isPending}><ScanLine className="size-4" />{scanMut.isPending ? t("Submitting…", "جارٍ الإرسال…") : t("Submit scan", "تسجيل الحضور")}</Button>
+            </form>
+          </Section>
+        )}
+        <div className="surface-card mt-4 divide-y">
           {items.map((a) => (
             <div key={a.id} className="flex items-center justify-between px-4 py-3 text-sm">
               <span className="font-semibold">{a.staffName}</span>

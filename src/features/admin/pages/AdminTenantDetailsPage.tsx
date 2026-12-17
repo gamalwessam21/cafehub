@@ -11,12 +11,32 @@ import { useI18n } from "@/i18n";
 import { useData } from "@/state/demo/hooks";
 import { demo } from "@/state/demo/store";
 import { DEMO, planPrice } from "@/state/demo/config";
+import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
+import { resolveDomainSource } from "@/backend/config/data-source.config";
+import { useAdminOnboardingRequestDetailQuery } from "@/backend/query/use-api-queries";
+import { ApiError } from "@/backend/errors/api-error";
 
 export function AdminTenantDetailsPage({ id }: { id: string }) {
-  const { t, L, money, date, dateTime } = useI18n();
+  const { t, L, money, date, dateTime, lang } = useI18n();
   const data = useData();
   const navigate = useNavigate();
+  const isApi = resolveDomainSource("admin") === "api";
+  const detailQ = useAdminOnboardingRequestDetailQuery(id, isApi);
   const [confirm, setConfirm] = useState(false);
+
+  if (isApi) {
+    const errMsg = detailQ.error instanceof ApiError ? detailQ.error.toUserMessage(lang) : detailQ.isError ? t("Failed to load tenant details.", "تعذر تحميل تفاصيل المستأجر.") : null;
+    const d = detailQ.data;
+    return (
+      <>
+        <Button asChild variant="ghost" size="sm" className="mb-3 -ms-2"><Link to="/admin/tenants"><ArrowLeft className="flip-rtl" />{t("All tenants", "كل المستأجرين")}</Link></Button>
+        <ApiStatusBanner isLoading={detailQ.isLoading} errorMessage={errMsg} onRetry={() => void detailQ.refetch()} />
+        {d && (
+          <PageHeader title={d.cafeName} eyebrow={<StatusBadge status={String(d.state)} />} description={`${d.ownerFullName} · ${d.ownerEmail} · ${d.tenantSlug}`} />
+        )}
+      </>
+    );
+  }
   const x = data.tenants.find((tn) => tn.id === id);
   if (!x) return <p>{t("Tenant not found.", "المستأجر غير موجود.")}</p>;
   const branches = data.branches.filter((b) => b.cafeId === x.cafeId);

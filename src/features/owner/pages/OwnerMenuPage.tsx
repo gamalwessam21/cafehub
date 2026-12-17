@@ -25,6 +25,7 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantProductsQuery, useTenantCategoriesQuery } from "@/backend/query/use-api-queries";
+import { useCreateCategoryMutation, useCreateProductMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerMenuPage() {
@@ -34,6 +35,12 @@ export function OwnerMenuPage() {
   const slug = getActiveTenantSlug();
   const prodsQ = useTenantProductsQuery(slug, isApi);
   const catsQ = useTenantCategoriesQuery(slug, isApi);
+  const createCatMut = useCreateCategoryMutation(slug ?? "");
+  const createProdMut = useCreateProductMutation(slug ?? "");
+  const [apiCatOpen, setApiCatOpen] = useState(false);
+  const [apiCatName, setApiCatName] = useState("");
+  const [apiProdOpen, setApiProdOpen] = useState(false);
+  const [apiProd, setApiProd] = useState({ name: "", categoryId: "", price: "65", description: "" });
 
   if (isApi) {
     const anyErr = prodsQ.error ?? catsQ.error;
@@ -45,9 +52,21 @@ export function OwnerMenuPage() {
           ? t("Failed to load menu.", "تعذر تحميل القائمة.")
           : null;
     const apiProds = prodsQ.data?.items ?? [];
+    const apiCats = catsQ.data?.items ?? [];
     return (
       <>
-        <PageHeader title={t("Menu", "القائمة")} description={t("Live menu synced from CafeHub backend.", "القائمة المباشرة المتزامنة مع خادم CafeHub.")} />
+        <PageHeader
+          title={t("Menu", "القائمة")}
+          description={t("Live menu synced from CafeHub backend.", "القائمة المباشرة المتزامنة مع خادم CafeHub.")}
+          actions={
+            slug ? (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => { setApiCatName(""); setApiCatOpen(true); }}><FolderPlus />{t("Add category", "إضافة تصنيف")}</Button>
+                <Button onClick={() => { setApiProd({ name: "", categoryId: apiCats[0]?.id ?? "", price: "65", description: "" }); setApiProdOpen(true); }}><Plus />{t("Add product", "إضافة صنف")}</Button>
+              </div>
+            ) : undefined
+          }
+        />
         <ApiStatusBanner isLoading={prodsQ.isLoading || catsQ.isLoading} errorMessage={errMsg} onRetry={() => { void prodsQ.refetch(); void catsQ.refetch(); }} />
         {!prodsQ.isLoading && !prodsQ.isError && apiProds.length === 0 ? (
           <EmptyState icon={UtensilsCrossed} title={t("No products found", "لا توجد منتجات")} />
@@ -57,13 +76,88 @@ export function OwnerMenuPage() {
               <div key={p.id} className="flex items-center justify-between px-4 py-3 text-sm">
                 <div>
                   <p className="font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{p.kind}</p>
+                  <p className="text-xs text-muted-foreground">{p.kind} {p.defaultSizePrice != null ? `· ${money(Number(p.defaultSizePrice))}` : ""}</p>
                 </div>
                 <Badge variant="outline">{p.status}</Badge>
               </div>
             ))}
           </div>
         )}
+        <Dialog open={apiCatOpen} onOpenChange={setApiCatOpen}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{t("Add category", "إضافة تصنيف")}</DialogTitle></DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!apiCatName.trim()) { toast.error(t("Enter category name.", "أدخل اسم التصنيف.")); return; }
+                createCatMut.mutate(
+                  { name: apiCatName.trim(), sortOrder: apiCats.length + 1, parentId: null },
+                  {
+                    onSuccess: () => { toast.success(t("Category created", "تم إنشاء التصنيف")); setApiCatOpen(false); },
+                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create category.", "تعذر إنشاء التصنيف.")),
+                  },
+                );
+              }}
+            >
+              <Field label={t("Category name", "اسم التصنيف")} required><Input value={apiCatName} onChange={(e) => setApiCatName(e.target.value)} /></Field>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setApiCatOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+                <Button type="submit" disabled={createCatMut.isPending}>{createCatMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create", "إنشاء")}</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={apiProdOpen} onOpenChange={setApiProdOpen}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{t("Add product", "إضافة صنف")}</DialogTitle></DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const catId = apiProd.categoryId || apiCats[0]?.id || "";
+                const priceNum = Number(apiProd.price);
+                if (!apiProd.name.trim() || !catId || !Number.isFinite(priceNum) || priceNum < 0) {
+                  toast.error(t("Enter product name, category, and valid price.", "أدخل اسم الصنف والتصنيف وسعرًا صحيحًا."));
+                  return;
+                }
+                createProdMut.mutate(
+                  {
+                    categoryId: catId,
+                    name: apiProd.name.trim(),
+                    description: apiProd.description.trim() || null,
+                    ingredients: null,
+                    kind: "Drink",
+                    caffeine: false,
+                    preparationMinutes: 5,
+                    sortOrder: apiProds.length + 1,
+                    sizes: [{ id: null, name: "Regular", price: priceNum, isDefault: true }],
+                    addons: [],
+                    tags: [],
+                  },
+                  {
+                    onSuccess: () => { toast.success(t("Product created", "تم إنشاء الصنف")); setApiProdOpen(false); },
+                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create product.", "تعذر إنشاء الصنف.")),
+                  },
+                );
+              }}
+            >
+              <Field label={t("Product name", "اسم الصنف")} required><Input value={apiProd.name} onChange={(e) => setApiProd((x) => ({ ...x, name: e.target.value }))} /></Field>
+              <Field label={t("Category", "التصنيف")} required>
+                <Select value={apiProd.categoryId || apiCats[0]?.id || ""} onValueChange={(v) => setApiProd((x) => ({ ...x, categoryId: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{apiCats.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+              <Field label={t("Price", "السعر")} required><Input type="number" dir="ltr" value={apiProd.price} onChange={(e) => setApiProd((x) => ({ ...x, price: e.target.value }))} /></Field>
+              <Field label={t("Description", "الوصف")}><Input value={apiProd.description} onChange={(e) => setApiProd((x) => ({ ...x, description: e.target.value }))} /></Field>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setApiProdOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+                <Button type="submit" disabled={createProdMut.isPending}>{createProdMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create", "إنشاء")}</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </>
     );
   }

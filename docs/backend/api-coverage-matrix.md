@@ -3,8 +3,8 @@
 - **Total Swagger Operations**: 210
 - **Contract Coverage (swagger.types.ts)**: 279 / 279 schemas (100%)
 - **Service Implementation Coverage**: 210 / 210 (100%)
-- **UI-Connected (Integrated)**: 37 / 210 (17.6%)
-- **Service only (awaiting dedicated UI hook/screen wiring)**: 173 / 210 (82.4%)
+- **UI-Connected (Integrated)**: 49 / 210 (23.3%)
+- **Service only (awaiting dedicated UI hook/screen wiring)**: 161 / 210 (76.7%)
 
 | # | Tag | Method | Path | Scope | Auth | Service Module | Status |
 |---:|---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@
 | 23 | TenantAttendance | GET | `/t/{slug}/api/v1/attendance/settings` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Service only |
 | 24 | TenantAttendance | PUT | `/t/{slug}/api/v1/attendance/settings` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Service only |
 | 25 | TenantAttendance | POST | `/t/{slug}/api/v1/attendance/branches/{branchId}/qr` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Service only |
-| 26 | TenantAttendance | POST | `/t/{slug}/api/v1/attendance/scan` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Service only |
+| 26 | TenantAttendance | POST | `/t/{slug}/api/v1/attendance/scan` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Integrated |
 | 27 | TenantAttendance | GET | `/t/{slug}/api/v1/attendance` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Integrated |
 | 28 | TenantAttendance | GET | `/t/{slug}/api/v1/attendance/unmatched` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Service only |
 | 29 | TenantAttendance | POST | `/t/{slug}/api/v1/attendance/unmatched/reprocess` | Tenant | Bearer JWT | `src/backend/modules/attendance.service.ts` | Service only |
@@ -47,11 +47,11 @@
 | 37 | TenantAuth | POST | `/t/{slug}/api/v1/auth/logout` | Tenant | Bearer JWT | `src/backend/modules/tenant-auth.service.ts` | Integrated |
 | 38 | TenantBills | GET | `/t/{slug}/api/v1/bills` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Integrated |
 | 39 | TenantBills | GET | `/t/{slug}/api/v1/bills/{billId}` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
-| 40 | TenantBills | POST | `/t/{slug}/api/v1/bills/{billId}/payments/cash` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
+| 40 | TenantBills | POST | `/t/{slug}/api/v1/bills/{billId}/payments/cash` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Integrated |
 | 41 | TenantBills | GET | `/t/{slug}/api/v1/bills/{billId}/receipt` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
 | 42 | TenantBills | POST | `/t/{slug}/api/v1/bills/{billId}/close` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
 | 43 | TenantBranches | GET | `/t/{slug}/api/v1/branches` | Tenant | Bearer JWT | `src/backend/modules/branches.service.ts` | Integrated |
-| 44 | TenantBranches | POST | `/t/{slug}/api/v1/branches` | Tenant | Bearer JWT | `src/backend/modules/branches.service.ts` | Service only |
+| 44 | TenantBranches | POST | `/t/{slug}/api/v1/branches` | Tenant | Bearer JWT | `src/backend/modules/branches.service.ts` | Integrated |
 | 45 | TenantBranches | GET | `/t/{slug}/api/v1/branches/{branchId}` | Tenant | Bearer JWT | `src/backend/modules/branches.service.ts` | Service only |
 | 46 | TenantBranches | PUT | `/t/{slug}/api/v1/branches/{branchId}` | Tenant | Bearer JWT | `src/backend/modules/branches.service.ts` | Service only |
 | 47 | TenantBranches | POST | `/t/{slug}/api/v1/branches/{branchId}/suspend` | Tenant | Bearer JWT | `src/backend/modules/branches.service.ts` | Service only |
@@ -77,20 +77,20 @@
 | 67 | TenantGuestMutes | POST | `/t/{slug}/api/v1/guest-mutes` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 68 | TenantGuestMutes | POST | `/t/{slug}/api/v1/guest-mutes/{muteId}/lift` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 69 | TenantGuestMutes | GET | `/t/{slug}/api/v1/guest-mutes/summary` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
-| 70 | TenantGuestOrders | POST | `/t/{slug}/api/v1/guest/orders` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
+| 70 | TenantGuestOrders | POST | `/t/{slug}/api/v1/guest/orders` | Public | None | `src/backend/modules/guest.service.ts` | Integrated |
 | 71 | TenantGuestOrders | GET | `/t/{slug}/api/v1/guest/orders/{publicReference}` | Public | None | `src/backend/modules/guest.service.ts` | Integrated |
 | 72 | TenantGuestQr | GET | `/t/{slug}/api/v1/guest/qr/{code}` | Public | None | `src/backend/modules/guest.service.ts` | Integrated |
 | 73 | TenantGuestQr | GET | `/t/{slug}/api/v1/guest/qr/{code}/menu` | Public | None | `src/backend/modules/guest.service.ts` | Integrated |
 | 74 | TenantGuestQr | GET | `/t/{slug}/api/v1/guest/qr/{code}/banners` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 75 | TenantGuestQr | POST | `/t/{slug}/api/v1/guest/qr/{code}/discovery` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 76 | TenantGuestQr | GET | `/t/{slug}/api/v1/guest/qr/{code}/payment-options` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
-| 77 | TenantGuestReceipts | GET | `/t/{slug}/api/v1/guest/receipts/{billReference}` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
+| 77 | TenantGuestReceipts | GET | `/t/{slug}/api/v1/guest/receipts/{billReference}` | Public | None | `src/backend/modules/guest.service.ts` | Integrated |
 | 78 | TenantGuestRefundRequests | GET | `/t/{slug}/api/v1/guest/refund-requests/{publicReference}` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 79 | TenantGuestWifi | POST | `/t/{slug}/api/v1/guest/wifi/{code}/orders` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 80 | TenantGuestWifi | GET | `/t/{slug}/api/v1/guest/wifi/{code}` | Public | None | `src/backend/modules/guest.service.ts` | Service only |
 | 81 | TenantInsights | GET | `/t/{slug}/api/v1/insights` | Tenant | Bearer JWT | `src/backend/modules/tenant-profile.service.ts` | Integrated |
 | 82 | TenantInventory | GET | `/t/{slug}/api/v1/inventory` | Tenant | Bearer JWT | `src/backend/modules/inventory.service.ts` | Integrated |
-| 83 | TenantInventory | POST | `/t/{slug}/api/v1/inventory` | Tenant | Bearer JWT | `src/backend/modules/inventory.service.ts` | Service only |
+| 83 | TenantInventory | POST | `/t/{slug}/api/v1/inventory` | Tenant | Bearer JWT | `src/backend/modules/inventory.service.ts` | Integrated |
 | 84 | TenantInventory | GET | `/t/{slug}/api/v1/inventory/{id}` | Tenant | Bearer JWT | `src/backend/modules/inventory.service.ts` | Service only |
 | 85 | TenantInventory | PUT | `/t/{slug}/api/v1/inventory/{id}` | Tenant | Bearer JWT | `src/backend/modules/inventory.service.ts` | Service only |
 | 86 | TenantInventory | POST | `/t/{slug}/api/v1/inventory/{id}/deactivate` | Tenant | Bearer JWT | `src/backend/modules/inventory.service.ts` | Service only |
@@ -103,7 +103,7 @@
 | 93 | TenantMe | GET | `/t/{slug}/api/v1/me` | Tenant | Bearer JWT | `src/backend/modules/tenant-auth.service.ts` | Integrated |
 | 94 | TenantMe | POST | `/t/{slug}/api/v1/me/password` | Tenant | Bearer JWT | `src/backend/modules/tenant-auth.service.ts` | Service only |
 | 95 | TenantMenuCategories | GET | `/t/{slug}/api/v1/menu/categories` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Integrated |
-| 96 | TenantMenuCategories | POST | `/t/{slug}/api/v1/menu/categories` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
+| 96 | TenantMenuCategories | POST | `/t/{slug}/api/v1/menu/categories` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Integrated |
 | 97 | TenantMenuCategories | GET | `/t/{slug}/api/v1/menu/categories/{id}` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
 | 98 | TenantMenuCategories | PUT | `/t/{slug}/api/v1/menu/categories/{id}` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
 | 99 | TenantMenuCategories | POST | `/t/{slug}/api/v1/menu/categories/{id}/deactivate` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
@@ -120,7 +120,7 @@
 | 110 | TenantOrders | GET | `/t/{slug}/api/v1/orders` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Integrated |
 | 111 | TenantOrders | GET | `/t/{slug}/api/v1/orders/{orderId}` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
 | 112 | TenantOrders | POST | `/t/{slug}/api/v1/orders/{orderId}/accept` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Integrated |
-| 113 | TenantOrders | POST | `/t/{slug}/api/v1/orders/{orderId}/reject` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
+| 113 | TenantOrders | POST | `/t/{slug}/api/v1/orders/{orderId}/reject` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Integrated |
 | 114 | TenantOrders | POST | `/t/{slug}/api/v1/orders/assisted` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
 | 115 | TenantOrders | GET | `/t/{slug}/api/v1/orders/missed-summary` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Service only |
 | 116 | TenantPayments | GET | `/t/{slug}/api/v1/payments` | Tenant | Bearer JWT | `src/backend/modules/orders.service.ts` | Integrated |
@@ -148,7 +148,7 @@
 | 138 | TenantPrintRoutes | GET | `/t/{slug}/api/v1/branches/{branchId}/print-routes` | Tenant | Bearer JWT | `src/backend/modules/printing.service.ts` | Service only |
 | 139 | TenantPrintRoutes | PUT | `/t/{slug}/api/v1/branches/{branchId}/print-routes` | Tenant | Bearer JWT | `src/backend/modules/printing.service.ts` | Service only |
 | 140 | TenantProducts | GET | `/t/{slug}/api/v1/menu/products` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Integrated |
-| 141 | TenantProducts | POST | `/t/{slug}/api/v1/menu/products` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
+| 141 | TenantProducts | POST | `/t/{slug}/api/v1/menu/products` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Integrated |
 | 142 | TenantProducts | GET | `/t/{slug}/api/v1/menu/products/{id}` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
 | 143 | TenantProducts | PUT | `/t/{slug}/api/v1/menu/products/{id}` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
 | 144 | TenantProducts | POST | `/t/{slug}/api/v1/menu/products/{id}/deactivate` | Tenant | Bearer JWT | `src/backend/modules/menu.service.ts` | Service only |
@@ -174,11 +174,11 @@
 | 164 | TenantRoles | PUT | `/t/{slug}/api/v1/roles/{roleId}` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
 | 165 | TenantRoles | DELETE | `/t/{slug}/api/v1/roles/{roleId}` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
 | 166 | TenantStaff | GET | `/t/{slug}/api/v1/staff` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Integrated |
-| 167 | TenantStaff | POST | `/t/{slug}/api/v1/staff` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
+| 167 | TenantStaff | POST | `/t/{slug}/api/v1/staff` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Integrated |
 | 168 | TenantStaff | GET | `/t/{slug}/api/v1/staff/{staffId}` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
 | 169 | TenantStaff | PUT | `/t/{slug}/api/v1/staff/{staffId}` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
-| 170 | TenantStaff | POST | `/t/{slug}/api/v1/staff/{staffId}/deactivate` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
-| 171 | TenantStaff | POST | `/t/{slug}/api/v1/staff/{staffId}/reactivate` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
+| 170 | TenantStaff | POST | `/t/{slug}/api/v1/staff/{staffId}/deactivate` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Integrated |
+| 171 | TenantStaff | POST | `/t/{slug}/api/v1/staff/{staffId}/reactivate` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Integrated |
 | 172 | TenantStaff | POST | `/t/{slug}/api/v1/staff/{staffId}/reset-password` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
 | 173 | TenantStaff | PUT | `/t/{slug}/api/v1/staff/{staffId}/roles` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |
 | 174 | TenantStaff | PUT | `/t/{slug}/api/v1/staff/{staffId}/permissions` | Tenant | Bearer JWT | `src/backend/modules/staff.service.ts` | Service only |

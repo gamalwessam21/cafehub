@@ -21,7 +21,7 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useGuestQrContextQuery, useGuestQrMenuQuery } from "@/backend/query/use-api-queries";
+import { useGuestQrContextQuery, useGuestQrMenuQuery, useGuestCreateOrderMutation } from "@/backend/query/use-api-queries";
 import { adaptApiGuestProduct } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -31,6 +31,8 @@ export function GuestMenuPage({ tableId }: { tableId: string }) {
   const slug = getActiveTenantSlug();
   const ctxQ = useGuestQrContextQuery(slug, tableId, isApi);
   const menuQ = useGuestQrMenuQuery(slug, tableId, isApi);
+  const createOrderMut = useGuestCreateOrderMutation(slug ?? "");
+  const [apiCart, setApiCart] = useState<Record<string, number>>({});
   const nav = useNavigate();
   const data = useData();
   const session = useSession();
@@ -45,23 +47,79 @@ export function GuestMenuPage({ tableId }: { tableId: string }) {
           ? t("Failed to load menu.", "تعذر تحميل القائمة.")
           : null;
     const apiProducts = (menuQ.data?.items ?? []).map(adaptApiGuestProduct);
+    const cartItems = apiProducts.filter((p) => (apiCart[p.id] ?? 0) > 0);
+    const cartTotal = cartItems.reduce((sum, p) => sum + p.price * (apiCart[p.id] ?? 0), 0);
+    const cartCount = cartItems.reduce((sum, p) => sum + (apiCart[p.id] ?? 0), 0);
+
     return (
-      <div className="mx-auto min-h-screen max-w-xl bg-background px-4 py-6">
+      <div className="mx-auto min-h-screen max-w-xl bg-background px-4 pb-28 pt-6">
         <h1 className="text-2xl font-bold">{ctxQ.data?.cafeName ?? t("Table menu", "قائمة الطاولة")}</h1>
         <div className="mt-4">
           <ApiStatusBanner isLoading={ctxQ.isLoading || menuQ.isLoading} errorMessage={errMsg} onRetry={() => { void ctxQ.refetch(); void menuQ.refetch(); }} />
         </div>
         <ul className="mt-4 divide-y">
-          {apiProducts.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-              <div>
-                <p className="font-bold">{p.name}</p>
-                {p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
-              </div>
-              <span className="num shrink-0 font-bold text-secondary">{money(p.price)}</span>
-            </li>
-          ))}
+          {apiProducts.map((p) => {
+            const qty = apiCart[p.id] ?? 0;
+            return (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold">{p.name}</p>
+                  {p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
+                  <span className="num font-bold text-secondary">{money(p.price)}</span>
+                </div>
+                <div className="flex items-center gap-1 rounded-full border px-1">
+                  {qty > 0 && (
+                    <>
+                      <button type="button" className="grid size-8 place-items-center" onClick={() => setApiCart((c) => ({ ...c, [p.id]: Math.max(0, (c[p.id] ?? 0) - 1) }))} aria-label={t("Decrease", "تقليل")}><Minus className="size-3.5" /></button>
+                      <span className="num w-5 text-center font-bold">{qty}</span>
+                    </>
+                  )}
+                  <button type="button" className="grid size-8 place-items-center" onClick={() => setApiCart((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + 1 }))} aria-label={t("Increase", "زيادة")}><Plus className="size-3.5" /></button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
+        {slug && cartCount > 0 && (
+          <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-xl p-4">
+            <Button
+              size="xl"
+              className="w-full shadow-pop"
+              disabled={createOrderMut.isPending}
+              onClick={() => {
+                const lines = cartItems
+                  .filter((p) => p.sizes[0]?.id)
+                  .map((p) => ({
+                    productId: p.id,
+                    sizeId: p.sizes[0].id,
+                    addonIds: [],
+                    quantity: apiCart[p.id],
+                    expectedUnitPrice: p.price,
+                    expectedAddonPrices: [],
+                  }));
+                createOrderMut.mutate(
+                  {
+                    code: tableId,
+                    serviceType: "DineIn",
+                    guestDisplayName: null,
+                    expectedTotal: cartTotal,
+                    lines,
+                  },
+                  {
+                    onSuccess: (res) => {
+                      setApiCart({});
+                      toast.success(t("Order submitted", "تم إرسال الطلب"));
+                      nav({ to: "/t/$tableId/order/$orderId", params: { tableId, orderId: res.publicReference } });
+                    },
+                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Order failed.", "فشل إرسال الطلب.")),
+                  },
+                );
+              }}
+            >
+              {createOrderMut.isPending ? t("Sending…", "جارٍ الإرسال…") : `${t("Send order", "أرسل الطلب")} (${cartCount}) · ${money(cartTotal)}`}
+            </Button>
+          </div>
+        )}
       </div>
     );
   }

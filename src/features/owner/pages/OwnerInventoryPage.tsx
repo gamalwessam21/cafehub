@@ -25,6 +25,7 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantInventoryQuery } from "@/backend/query/use-api-queries";
+import { useCreateInventoryItemMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
 type Action = { kind: "receive" | "consume" | "waste" | "adjust"; item: InventoryItem } | null;
@@ -35,7 +36,10 @@ export function OwnerInventoryPage() {
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
   const invQuery = useTenantInventoryQuery(slug, isApi);
+  const createInvMut = useCreateInventoryItemMutation(slug ?? "");
   const [br, setBr] = useState(branchId ?? branches[0]?.id ?? "");
+  const [apiNewOpen, setApiNewOpen] = useState(false);
+  const [apiForm, setApiForm] = useState({ name: "", unit: "kg", lowStockThreshold: "5" });
 
   if (isApi) {
     const errMsg = !slug
@@ -48,7 +52,11 @@ export function OwnerInventoryPage() {
     const apiItems = invQuery.data?.items ?? [];
     return (
       <>
-        <PageHeader title={t("Inventory", "المخزون")} description={t("Live inventory items from CafeHub backend.", "أصناف المخزون المباشرة من خادم CafeHub.")} />
+        <PageHeader
+          title={t("Inventory", "المخزون")}
+          description={t("Live inventory items from CafeHub backend.", "أصناف المخزون المباشرة من خادم CafeHub.")}
+          actions={slug ? <Button onClick={() => { setApiForm({ name: "", unit: "kg", lowStockThreshold: "5" }); setApiNewOpen(true); }}><Plus />{t("Add item", "إضافة صنف")}</Button> : undefined}
+        />
         <ApiStatusBanner isLoading={invQuery.isLoading} errorMessage={errMsg} onRetry={() => void invQuery.refetch()} />
         {!invQuery.isLoading && !invQuery.isError && apiItems.length === 0 ? (
           <EmptyState icon={Boxes} title={t("No inventory items", "لا توجد أصناف مخزون")} />
@@ -62,6 +70,39 @@ export function OwnerInventoryPage() {
             ))}
           </div>
         )}
+        <Dialog open={apiNewOpen} onOpenChange={setApiNewOpen}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{t("Add inventory item", "إضافة صنف مخزون")}</DialogTitle></DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!apiForm.name.trim()) { toast.error(t("Enter item name.", "أدخل اسم الصنف.")); return; }
+                createInvMut.mutate(
+                  {
+                    name: apiForm.name.trim(),
+                    unit: apiForm.unit.trim() || "unit",
+                    lowStockThreshold: Number(apiForm.lowStockThreshold) || 0,
+                    tracksExpiry: false,
+                    nearExpiryDays: null,
+                  },
+                  {
+                    onSuccess: () => { toast.success(t("Inventory item created", "تم إضافة صنف المخزون")); setApiNewOpen(false); },
+                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create item.", "تعذر إضافة الصنف.")),
+                  },
+                );
+              }}
+            >
+              <Field label={t("Item name", "اسم الصنف")} required><Input value={apiForm.name} onChange={(e) => setApiForm((x) => ({ ...x, name: e.target.value }))} /></Field>
+              <Field label={t("Unit", "الوحدة")}><Input value={apiForm.unit} onChange={(e) => setApiForm((x) => ({ ...x, unit: e.target.value }))} /></Field>
+              <Field label={t("Low stock alert threshold", "حد التنبيه للنقص")}><Input type="number" dir="ltr" value={apiForm.lowStockThreshold} onChange={(e) => setApiForm((x) => ({ ...x, lowStockThreshold: e.target.value }))} /></Field>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setApiNewOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+                <Button type="submit" disabled={createInvMut.isPending}>{createInvMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create", "إنشاء")}</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </>
     );
   }

@@ -15,6 +15,9 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantBillsQuery } from "@/backend/query/use-api-queries";
+import { useRecordCashPaymentMutation } from "@/backend/query/use-api-mutations";
+import { Button } from "@/shared/components/ui/button";
+import { toast } from "sonner";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function StaffBillsPage() {
@@ -23,6 +26,7 @@ export function StaffBillsPage() {
   const isApi = resolveDomainSource("staff") === "api";
   const slug = getActiveTenantSlug();
   const billsQuery = useTenantBillsQuery(slug, isApi);
+  const cashMut = useRecordCashPaymentMutation(slug ?? "");
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"open" | "paid">("open");
   const [sel, setSel] = useState<string | null>(null);
@@ -36,10 +40,47 @@ export function StaffBillsPage() {
         : billsQuery.isError
           ? t("Failed to load bills.", "تعذر تحميل الفواتير.")
           : null;
+    const apiBills = billsQuery.data?.items ?? [];
     return (
       <>
         <PageHeader title={t("Bills & payments", "الفواتير والمدفوعات")} description={t("Live bills from CafeHub backend.", "الفواتير المباشرة من خادم CafeHub.")} />
         <ApiStatusBanner isLoading={billsQuery.isLoading} errorMessage={errMsg} onRetry={() => void billsQuery.refetch()} />
+        {!billsQuery.isLoading && !billsQuery.isError && apiBills.length === 0 ? (
+          <EmptyState icon={Receipt} title={t("No bills found", "لا توجد فواتير")} />
+        ) : (
+          <div className="surface-card divide-y">
+            {apiBills.map((b) => (
+              <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div>
+                  <p className="font-semibold">{b.tableNumber != null ? `${t("Table", "طاولة")} ${b.tableNumber}` : b.publicReference}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t("Total", "الإجمالي")}: <span className="num">{money(Number(b.totalAmount))}</span> · {t("Remaining", "المتبقي")}: <span className="num">{money(Number(b.remainingAmount))}</span>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={b.status} />
+                  {slug && Number(b.remainingAmount) > 0 && (
+                    <Button
+                      size="sm"
+                      disabled={cashMut.isPending}
+                      onClick={() =>
+                        cashMut.mutate(
+                          { billId: b.id, body: { amount: Number(b.remainingAmount), orderId: null } },
+                          {
+                            onSuccess: () => toast.success(t("Cash payment recorded", "تم تسجيل الدفع النقدي")),
+                            onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to record cash.", "تعذر تسجيل النقدية.")),
+                          },
+                        )
+                      }
+                    >
+                      {t("Record cash", "تسجيل نقدي")}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </>
     );
   }

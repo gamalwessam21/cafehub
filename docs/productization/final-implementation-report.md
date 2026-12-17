@@ -12,7 +12,7 @@ CafeHub has been transformed from a Demo-first prototype into a production-orien
 - **Live Backend Availability**: `https://cafehub-backend.runasp.net/swagger/v1/swagger.json` returned HTTP `404` during discovery; API contracts and services are grounded in `swaggerr.json` (`OpenAPI 3.1.1`, `175` paths, `210` operations, `279` schemas).
 - **Token Storage**: `swaggerr.json` returns JWT `accessToken` + `refreshToken` in JSON bodies rather than `HttpOnly` cookies, so tokens are isolated in `sessionStorage` (`cafehub_auth_admin` / `cafehub_auth_tenant`).
 - **Password Reset**: No self-service forgot-password endpoint exists in `swaggerr.json`; `ForgotPasswordPage` displays an explicit bilingual notice in `api` mode.
-- **API Coverage**: `37 / 210` (`17.6%`) operations are directly UI-integrated; `173 / 210` remain typed `Service only` in `docs/backend/api-coverage-matrix.md`.
+- **API Coverage**: `49 / 210` (`23.3%`) operations are directly UI-integrated; `161 / 210` remain typed `Service only` in `docs/backend/api-coverage-matrix.md`.
 
 ## 3. Vercel Deployment Guide
 - **Repository**: `https://github.com/gamalwessam21/cafehub.git` (`main`)

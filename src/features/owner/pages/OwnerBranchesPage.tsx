@@ -20,6 +20,7 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantBranchesQuery } from "@/backend/query/use-api-queries";
+import { useCreateBranchMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerBranchesPage() {
@@ -28,7 +29,10 @@ export function OwnerBranchesPage() {
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
   const branchesQuery = useTenantBranchesQuery(slug, isApi);
+  const createBranchMut = useCreateBranchMutation(slug ?? "");
   const [edit, setEdit] = useState<{ b: Branch; isNew: boolean } | null>(null);
+  const [apiNewOpen, setApiNewOpen] = useState(false);
+  const [apiForm, setApiForm] = useState({ name: "", address: "", contactPhone: "", openingHoursSummary: "08:00 – 01:00" });
   const today = rangeFor("today");
 
   if (isApi) {
@@ -42,7 +46,17 @@ export function OwnerBranchesPage() {
     const apiBranches = branchesQuery.data?.items ?? [];
     return (
       <>
-        <PageHeader title={t("Branches", "الفروع")} description={t("Live branches from CafeHub backend.", "الفروع المباشرة من خادم CafeHub.")} />
+        <PageHeader
+          title={t("Branches", "الفروع")}
+          description={t("Live branches from CafeHub backend.", "الفروع المباشرة من خادم CafeHub.")}
+          actions={
+            slug ? (
+              <Button onClick={() => { setApiForm({ name: "", address: "", contactPhone: "", openingHoursSummary: "08:00 – 01:00" }); setApiNewOpen(true); }}>
+                <Plus />{t("Add branch", "إضافة فرع")}
+              </Button>
+            ) : undefined
+          }
+        />
         <ApiStatusBanner isLoading={branchesQuery.isLoading} errorMessage={errMsg} onRetry={() => void branchesQuery.refetch()} />
         <ul className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           {apiBranches.map((b) => (
@@ -56,6 +70,39 @@ export function OwnerBranchesPage() {
             </li>
           ))}
         </ul>
+        <Dialog open={apiNewOpen} onOpenChange={setApiNewOpen}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>{t("Add branch", "إضافة فرع")}</DialogTitle></DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!apiForm.name.trim()) { toast.error(t("Enter branch name.", "أدخل اسم الفرع.")); return; }
+                createBranchMut.mutate(
+                  {
+                    name: apiForm.name.trim(),
+                    address: apiForm.address.trim() || null,
+                    contactPhone: apiForm.contactPhone.trim() || null,
+                    openingHoursSummary: apiForm.openingHoursSummary.trim() || null,
+                  },
+                  {
+                    onSuccess: () => { toast.success(t("Branch created", "تم إنشاء الفرع")); setApiNewOpen(false); },
+                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create branch.", "تعذر إنشاء الفرع.")),
+                  },
+                );
+              }}
+            >
+              <Field label={t("Branch name", "اسم الفرع")} required><Input value={apiForm.name} onChange={(e) => setApiForm((x) => ({ ...x, name: e.target.value }))} /></Field>
+              <Field label={t("Address", "العنوان")}><Input value={apiForm.address} onChange={(e) => setApiForm((x) => ({ ...x, address: e.target.value }))} /></Field>
+              <Field label={t("Phone", "الهاتف")}><Input dir="ltr" value={apiForm.contactPhone} onChange={(e) => setApiForm((x) => ({ ...x, contactPhone: e.target.value }))} /></Field>
+              <Field label={t("Hours", "ساعات العمل")}><Input dir="ltr" value={apiForm.openingHoursSummary} onChange={(e) => setApiForm((x) => ({ ...x, openingHoursSummary: e.target.value }))} /></Field>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setApiNewOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+                <Button type="submit" disabled={createBranchMut.isPending}>{createBranchMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create branch", "إنشاء الفرع")}</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </>
     );
   }

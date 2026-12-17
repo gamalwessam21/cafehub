@@ -16,7 +16,7 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useGuestOrderDetailQuery } from "@/backend/query/use-api-queries";
+import { useGuestOrderDetailQuery, useGuestReceiptQuery } from "@/backend/query/use-api-queries";
 import { adaptApiGuestOrder } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -33,6 +33,8 @@ export function GuestOrderPage({ tableId, orderId }: { tableId: string; orderId:
   const isApi = resolveDomainSource("guest") === "api";
   const slug = getActiveTenantSlug();
   const orderQ = useGuestOrderDetailQuery(slug, orderId, isApi);
+  const adapted = orderQ.data ? adaptApiGuestOrder(orderQ.data) : null;
+  const receiptQ = useGuestReceiptQuery(slug, adapted?.billReference ?? null, isApi && !!adapted?.billReference);
   const data = useData();
   const session = useSession();
 
@@ -44,7 +46,6 @@ export function GuestOrderPage({ tableId, orderId }: { tableId: string; orderId:
         : orderQ.isError
           ? t("Failed to load order.", "تعذر تحميل الطلب.")
           : null;
-    const adapted = orderQ.data ? adaptApiGuestOrder(orderQ.data) : null;
     return (
       <div className="mx-auto min-h-screen max-w-xl bg-background px-4 py-6">
         <Link to="/t/$tableId" params={{ tableId }} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><ArrowLeft className="size-4 flip-rtl" />{t("Menu", "القائمة")}</Link>
@@ -69,6 +70,11 @@ export function GuestOrderPage({ tableId, orderId }: { tableId: string; orderId:
               <span>{t("Total", "الإجمالي")}</span>
               <span className="num">{money(adapted.total)}</span>
             </div>
+            {receiptQ.data && (
+              <div className="border-t pt-3 text-xs text-muted-foreground">
+                {t("Receipt", "إيصال")}: <b dir="ltr">{receiptQ.data.receiptNumber}</b>
+              </div>
+            )}
           </div>
         )}
       </div>

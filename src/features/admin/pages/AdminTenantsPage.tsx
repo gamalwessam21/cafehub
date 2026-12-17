@@ -9,13 +9,50 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useI18n } from "@/i18n";
 import { useData } from "@/state/demo/hooks";
 import { DEMO } from "@/state/demo/config";
+import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
+import { resolveDomainSource } from "@/backend/config/data-source.config";
+import { useAdminOnboardingRequestsQuery } from "@/backend/query/use-api-queries";
+import { ApiError } from "@/backend/errors/api-error";
 
 export function AdminTenantsPage() {
-  const { t, L, date } = useI18n();
+  const { t, L, date, lang } = useI18n();
   const data = useData();
+  const isApi = resolveDomainSource("admin") === "api";
+  const reqQ = useAdminOnboardingRequestsQuery(isApi);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
   const [plan, setPlan] = useState("all");
+
+  if (isApi) {
+    const errMsg = reqQ.error instanceof ApiError ? reqQ.error.toUserMessage(lang) : reqQ.isError ? t("Failed to load tenants.", "تعذر تحميل المستأجرين.") : null;
+    const approved = (reqQ.data?.items ?? []).filter((r) => /approved|active|provisioned/i.test(String(r.state)));
+    const filtered = approved.filter((r) => !q || `${r.cafeName} ${r.ownerFullName} ${r.tenantSlug} ${r.ownerEmail}`.toLowerCase().includes(q.toLowerCase()));
+    return (
+      <>
+        <PageHeader title={t("Tenant directory", "دليل المستأجرين")} description={t("Approved café workspaces synced from CafeHub backend.", "مساحات عمل المقاهي المعتمدة من خادم CafeHub.")} />
+        <ApiStatusBanner isLoading={reqQ.isLoading} errorMessage={errMsg} onRetry={() => void reqQ.refetch()} />
+        <div className="mb-4"><SearchInput value={q} onChange={setQ} placeholder={t("Search tenants…", "ابحث في المستأجرين…")} /></div>
+        {!reqQ.isLoading && !reqQ.isError && filtered.length === 0 ? (
+          <EmptyState icon={Building2} title={t("No provisioned tenants found", "لا يوجد مستأجرون مفعّلون")} />
+        ) : (
+          <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {filtered.map((r) => (
+              <li key={r.requestId} className="surface-card p-5">
+                <div className="flex items-start gap-3">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-espresso-gradient text-lg font-bold text-sand">{r.cafeName.charAt(0)}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold">{r.cafeName}</p>
+                    <p className="truncate text-xs text-muted-foreground" dir="ltr">{r.tenantSlug} · {r.ownerEmail}</p>
+                    <div className="mt-2"><StatusBadge status={String(r.state)} /></div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
   const list = useMemo(() => data.tenants.filter((x) => (status === "all" || x.status === status || x.subscriptionStatus === status) && (plan === "all" || x.planId === plan) && (!q || `${x.name} ${x.ownerName} ${x.city} ${x.email}`.toLowerCase().includes(q.toLowerCase()))), [data.tenants, q, status, plan]);
   return (
     <>
