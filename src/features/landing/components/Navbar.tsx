@@ -6,6 +6,7 @@ import { LanguageSwitch } from "@/shared/components/brand/LanguageSwitch";
 import { Button } from "@/shared/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/shared/utils/cn";
+import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 
 const SECTIONS = ["home", "our-story", "features", "pricing", "faq"] as const;
 
@@ -74,6 +75,11 @@ export function Navbar() {
         </ul>
         <div className="flex items-center gap-1.5">
           <LanguageSwitch className="hidden sm:inline-flex" />
+          {getActiveDataSourceMode() === "api" && (
+            <Button asChild variant="ghost" size="lg" className="hidden lg:inline-flex">
+              <Link to="/login">{t("Sign in", "تسجيل الدخول")}</Link>
+            </Button>
+          )}
           <Button asChild variant="hero" size="lg" className="hidden lg:inline-flex">
             <Link to="/get-started">
               {t("Get Started", "ابدأ دلوقتي")}
@@ -110,6 +116,11 @@ export function Navbar() {
               </li>
             ))}
             <li className="flex items-center gap-2 pt-2">
+              {getActiveDataSourceMode() === "api" && (
+                <Button asChild variant="outline" size="lg" className="flex-1" onClick={() => setOpen(false)}>
+                  <Link to="/login">{t("Sign in", "تسجيل الدخول")}</Link>
+                </Button>
+              )}
               <Button asChild variant="hero" size="lg" className="flex-1">
                 <Link to="/get-started">{t("Get Started", "ابدأ دلوقتي")}</Link>
               </Button>

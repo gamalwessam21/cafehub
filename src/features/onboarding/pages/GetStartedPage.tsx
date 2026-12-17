@@ -30,8 +30,10 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
   const [step, setStep] = useState(0);
   const [f, setF] = useState({
     ownerName: "", email: "", phone: "", password: "",
-    cafeName: "", city: "Cairo", address: "", businessType: "independent" as "independent" | "chain" | "kiosk", expectedBranches: 1, expectedTables: 10,
-    planId: initialPlan && DEMO.plans.some((p) => p.id === initialPlan) ? initialPlan : "plan_growth", billing: (initialBilling ?? "monthly") as "monthly" | "yearly",
+    cafeName: "", slug: "", city: "Cairo", address: "", businessType: "independent" as "independent" | "chain" | "kiosk", expectedBranches: 1, expectedTables: 10,
+    planId: initialPlan && DEMO.plans.some((p) => p.id === initialPlan) ? initialPlan : "",
+    planVersionId: "",
+    billing: (initialBilling ?? "monthly") as "monthly" | "yearly",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -57,6 +59,12 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
       if (f.expectedBranches < 1) e.expectedBranches = t("At least 1 branch.", "فرع واحد على الأقل.");
       if (f.expectedTables < 1) e.expectedTables = t("At least 1 table.", "طاولة واحدة على الأقل.");
     }
+    if (s === 2 && isApiOnboarding) {
+      if (!f.planVersionId.trim()) e.planVersionId = t("Enter the plan version ID provided for your registration.", "أدخل معرف نسخة الباقة المخصص لتسجيلك.");
+    }
+    if (s === 2 && !isApiOnboarding && !f.planId) {
+      e.planId = t("Select a plan.", "اختر باقة.");
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -66,11 +74,11 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
     setApiError("");
     if (step === 2) {
       if (isApiOnboarding) {
-        const slug = f.cafeName
+        const slug = (f.slug.trim() || f.cafeName
           .trim()
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || `cafe-${Date.now()}`;
+          .replace(/^-|-$/g, "")) || `cafe-${Date.now()}`;
         try {
           const res = await postOnboardingRequests({
             ownerEmail: f.email.trim(),
@@ -79,7 +87,7 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
             cafeName: f.cafeName.trim(),
             password: f.password,
             slug,
-            planVersionId: f.planId,
+            planVersionId: f.planVersionId.trim(),
           });
           if (res.isDuplicate) {
             toast.info(t("You already have an active registration — showing its status.", "لديك تسجيل قائم بالفعل — نعرض حالته."));
@@ -137,8 +145,9 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
     }, 1400);
   };
 
-  const plan = DEMO.plans.find((p) => p.id === f.planId)!;
-  const price = planPrice(f.planId, f.billing);
+  const effectivePlanId = f.planId || DEMO.plans[0]?.id || "plan_growth";
+  const plan = DEMO.plans.find((p) => p.id === effectivePlanId)!;
+  const price = planPrice(effectivePlanId, f.billing);
   void data;
 
   return (
@@ -170,9 +179,11 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
             <Field label={t("Password", "كلمة المرور")} htmlFor="password" error={errors.password} hint={t("At least 8 characters.", "8 أحرف على الأقل.")} required>
               <Input id="password" type="password" value={f.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" aria-invalid={!!errors.password} />
             </Field>
-            <button type="button" className="text-xs font-semibold text-secondary hover:underline" onClick={() => setF((x) => ({ ...x, ownerName: "Samir Ahmed", email: `samir+${Math.floor(Math.random() * 900 + 100)}@beanhouse.cafe`, phone: "010 1234 5678", password: "demo-pass-123", cafeName: "Bean House", address: "12 Road 9, Maadi" }))}>
-              {t("Fill with demo details", "املأ ببيانات تجريبية")}
-            </button>
+            {!isApiOnboarding && (
+              <button type="button" className="text-xs font-semibold text-secondary hover:underline" onClick={() => setF((x) => ({ ...x, ownerName: "Samir Ahmed", email: `samir+${Math.floor(Math.random() * 900 + 100)}@beanhouse.cafe`, phone: "010 1234 5678", password: "demo-pass-123", cafeName: "Bean House", address: "12 Road 9, Maadi" }))}>
+                {t("Fill with demo details", "املأ ببيانات تجريبية")}
+              </button>
+            )}
           </>
         )}
         {step === 1 && (
@@ -212,6 +223,39 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
           </>
         )}
         {step === 2 && (
+          isApiOnboarding ? (
+            <div className="space-y-4">
+              <Field
+                label={t("Plan version ID", "معرف نسخة الباقة")}
+                htmlFor="planVersionId"
+                error={errors.planVersionId}
+                hint={t("Enter the planVersionId UUID assigned for your subscription.", "أدخل معرف نسخة الباقة المخصص لاشتراكك.")}
+                required
+              >
+                <Input
+                  id="planVersionId"
+                  dir="ltr"
+                  value={f.planVersionId}
+                  onChange={(e) => set("planVersionId", e.target.value)}
+                  placeholder={t("e.g. UUID from CafeHub", "مثال: UUID من CafeHub")}
+                  aria-invalid={!!errors.planVersionId}
+                />
+              </Field>
+              <Field
+                label={t("Café URL slug (optional)", "معرف رابط المقهى (اختياري)")}
+                htmlFor="cafeSlug"
+                hint={t("Leave empty to generate from your café name.", "اتركه فارغًا ليُنشأ من اسم المقهى.")}
+              >
+                <Input
+                  id="cafeSlug"
+                  dir="ltr"
+                  value={f.slug}
+                  onChange={(e) => set("slug", e.target.value)}
+                  placeholder={t("your-cafe-slug", "معرف-المقهى")}
+                />
+              </Field>
+            </div>
+          ) : (
           <>
             <div className="flex items-center justify-between gap-3">
               <div className="inline-flex rounded-xl border border-border bg-card p-1">
@@ -223,9 +267,9 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
               </div>
               <DemoTag label={t("Demo plans", "باقات تجريبية")} />
             </div>
-            <RadioGroup value={f.planId} onValueChange={(v) => set("planId", v)} className="gap-3">
+            <RadioGroup value={effectivePlanId} onValueChange={(v) => set("planId", v)} className="gap-3">
               {DEMO.plans.map((p) => (
-                <label key={p.id} className={cn("press flex cursor-pointer items-start gap-4 rounded-2xl border p-4 transition-colors", f.planId === p.id ? "border-secondary bg-chip/60 shadow-card" : "border-border bg-card hover:bg-muted")}>
+                <label key={p.id} className={cn("press flex cursor-pointer items-start gap-4 rounded-2xl border p-4 transition-colors", effectivePlanId === p.id ? "border-secondary bg-chip/60 shadow-card" : "border-border bg-card hover:bg-muted")}>
                   <RadioGroupItem value={p.id} className="mt-1" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -243,13 +287,20 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
               ))}
             </RadioGroup>
           </>
+          )
         )}
         {step === 3 && (
           <>
             <div className="surface-card divide-y">
               <div className="flex items-center justify-between p-4"><span className="text-sm text-muted-foreground">{t("Café", "المقهى")}</span><span className="font-semibold">{f.cafeName}</span></div>
-              <div className="flex items-center justify-between p-4"><span className="text-sm text-muted-foreground">{t("Plan", "الباقة")}</span><span className="font-semibold">{L(plan.name)} · {f.billing === "yearly" ? t("Yearly", "سنوي") : t("Monthly", "شهري")}</span></div>
-              <div className="flex items-center justify-between p-4"><span className="font-semibold">{t("Due today", "المستحق اليوم")}</span><span className="num text-xl font-bold">{money(price)}</span></div>
+              {isApiOnboarding ? (
+                <div className="flex items-center justify-between p-4"><span className="text-sm text-muted-foreground">{t("Plan version ID", "معرف الباقة")}</span><span className="font-mono text-xs" dir="ltr">{f.planVersionId}</span></div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between p-4"><span className="text-sm text-muted-foreground">{t("Plan", "الباقة")}</span><span className="font-semibold">{L(plan.name)} · {f.billing === "yearly" ? t("Yearly", "سنوي") : t("Monthly", "شهري")}</span></div>
+                  <div className="flex items-center justify-between p-4"><span className="font-semibold">{t("Due today", "المستحق اليوم")}</span><span className="num text-xl font-bold">{money(price)}</span></div>
+                </>
+              )}
             </div>
             <Field label={t("Payment method", "طريقة الدفع")}>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -295,9 +346,15 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
             <Link to="/" className="text-sm font-semibold text-muted-foreground hover:text-ink">{t("Back to home", "العودة للرئيسية")}</Link>
           )}
           <Button type="submit" variant="hero" size="lg" disabled={paying} className="min-w-40">
-            {paying ? <><Loader2 className="animate-spin" />{t("Processing…", "جارٍ المعالجة…")}</> : step < 3 ? <>{t("Continue", "متابعة")}<ArrowRight className="flip-rtl" /></> : <><Check />{failed ? t("Try again", "حاول مجددًا") : t(`Pay ${money(price)}`, `ادفع ${money(price)}`)}</>}
+            {paying ? <><Loader2 className="animate-spin" />{t("Processing…", "جارٍ المعالجة…")}</> : step < 3 ? <>{t("Continue", "متابعة")}<ArrowRight className="flip-rtl" /></> : <><Check />{failed ? t("Try again", "حاول مجددًا") : isApiOnboarding ? t("Complete payment", "إتمام الدفع") : t(`Pay ${money(price)}`, `ادفع ${money(price)}`)}</>}
           </Button>
         </div>
+        <p className="border-t border-border/60 pt-4 text-center text-sm text-muted-foreground">
+          {t("Already have an account?", "لديك حساب بالفعل؟")}{" "}
+          <Link to="/login" className="font-semibold text-secondary hover:underline">
+            {t("Sign in", "تسجيل الدخول")}
+          </Link>
+        </p>
       </form>
     </AuthLayout>
   );

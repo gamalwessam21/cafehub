@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Loader2, LogIn } from "lucide-react";
+import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import { AuthLayout } from "@/shared/components/layouts/AuthLayout";
 import { Field } from "@/shared/components/ui/Field";
@@ -23,8 +23,10 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
   const data = useData();
   const navigate = useNavigate();
   const isApiAuth = resolveDomainSource("auth") === "api";
+  const [accountType, setAccountType] = useState<"tenant" | "admin">("tenant");
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [tenantSlug, setTenantSlug] = useState("");
   const [err, setErr] = useState<{ email?: string; password?: string; slug?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
     const cleanEmail = email.trim();
     const cleanSlug = tenantSlug.trim().toLowerCase();
     try {
-      if (!cleanSlug) {
+      if (accountType === "admin") {
         await loginAdmin({ email: cleanEmail, password });
         navigate({ to: "/admin" });
         return;
@@ -108,6 +110,9 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const n: typeof err = {};
+    if (isApiAuth && accountType === "tenant" && !isValidTenantSlug(tenantSlug.trim().toLowerCase())) {
+      n.slug = t("Enter your café slug.", "أدخل معرف المقهى.");
+    }
     if (!/^\S+@\S+\.\S+$/.test(email)) n.email = t("Enter a valid email address.", "أدخل بريدًا إلكترونيًا صحيحًا.");
     if (password.length < 6)
       n.password = isApiAuth
@@ -152,30 +157,50 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
           </p>
         )}
         {isApiAuth && (
-          <Field
-            label={t("Café slug (leave empty for Platform Admin)", "معرف المقهى (اتركه فارغًا لمدير المنصة)")}
-            htmlFor="tenant-slug"
-            error={err.slug}
-          >
-            <Input
-              id="tenant-slug"
-              type="text"
-              dir="ltr"
-              placeholder="rawaq-cafe"
-              value={tenantSlug}
-              onChange={(e) => {
-                setTenantSlug(e.target.value);
-                setErr((prev) => ({ ...prev, slug: undefined }));
-              }}
-              aria-invalid={!!err.slug}
-            />
-          </Field>
+          <div className="space-y-4">
+            <div role="tablist" aria-label={t("Account type", "نوع الحساب")} className="grid grid-cols-2 rounded-xl border border-border bg-muted p-1">
+              {(["tenant", "admin"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="tab"
+                  aria-selected={accountType === kind}
+                  onClick={() => { setAccountType(kind); setErr({}); }}
+                  className={`press rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${accountType === kind ? "bg-card text-ink shadow-card" : "text-muted-foreground hover:text-ink"}`}
+                >
+                  {kind === "tenant" ? t("Café Owner / Staff", "صاحب مقهى / موظف") : t("Platform Admin", "مدير المنصة")}
+                </button>
+              ))}
+            </div>
+            {accountType === "tenant" && (
+              <Field
+                label={t("Café slug", "معرف المقهى")}
+                htmlFor="tenant-slug"
+                error={err.slug}
+                required
+              >
+                <Input
+                  id="tenant-slug"
+                  type="text"
+                  dir="ltr"
+                  placeholder={t("your-cafe-slug", "your-cafe-slug")}
+                  value={tenantSlug}
+                  onChange={(e) => {
+                    setTenantSlug(e.target.value);
+                    setErr((prev) => ({ ...prev, slug: undefined }));
+                  }}
+                  aria-invalid={!!err.slug}
+                />
+              </Field>
+            )}
+          </div>
         )}
         <Field label={t("Email", "البريد الإلكتروني")} htmlFor="email" error={err.email} required>
           <Input
             id="email"
             type="email"
             dir="ltr"
+            placeholder={t("name@example.com", "name@example.com")}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
@@ -183,14 +208,25 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
           />
         </Field>
         <Field label={t("Password", "كلمة المرور")} htmlFor="pw" error={err.password} required>
-          <Input
-            id="pw"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            aria-invalid={!!err.password}
-          />
+          <div className="relative">
+            <Input
+              id="pw"
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              aria-invalid={!!err.password}
+              className="pe-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? t("Hide password", "إخفاء كلمة المرور") : t("Show password", "إظهار كلمة المرور")}
+              className="absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-ink"
+            >
+              {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
         </Field>
         <div className="flex items-center justify-between">
           <Link to="/forgot-password" className="text-sm font-semibold text-secondary hover:underline">

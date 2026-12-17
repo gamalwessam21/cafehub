@@ -13,6 +13,36 @@ import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 export function Pricing() {
   const { t, L, money } = useI18n();
   const [billing, setBilling] = useState<"monthly" | "yearly">("monthly");
+  const isApi = getActiveDataSourceMode() === "api";
+
+  if (isApi) {
+    return (
+      <section id="pricing" className="relative overflow-hidden py-16 lg:py-24">
+        <img src={LP.pricingCoffeeBag} alt="" className="pointer-events-none absolute left-0 top-[8%] z-0 hidden w-[16%] lg:block" />
+        <img src={LP.pricingIcedCoffee} alt="" className="float-slower pointer-events-none absolute right-0 top-[4%] z-0 hidden w-[13%] lg:block" />
+        <img src={LP.pricingLeaves} alt="" className="pointer-events-none decor-mirror-rtl absolute -bottom-4 end-0 z-0 hidden w-[8%] lg:block" />
+        <div className="container-page relative z-10">
+          <SectionHeading
+            title={t("Start With Your Café Plan", "ابدأ باقة مقهاك")}
+            sub={t("Register your café using your assigned plan version ID, or sign in if your workspace is already active.", "سجّل مقهاك باستخدام معرف الباقة المخصص لك، أو سجّل الدخول إذا كانت مساحة عملك مفعّلة.")}
+          />
+          <div className="mx-auto mt-10 flex max-w-xl flex-wrap items-center justify-center gap-4">
+            <Link to="/get-started" className="press inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-primary-deep">
+              {t("Create café account", "إنشاء حساب مقهى")}
+              <ArrowRight className="size-4 flip-rtl" />
+            </Link>
+            <Link to="/login" className="press inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-6 text-sm font-semibold text-ink hover:bg-accent">
+              {t("Sign in to existing café", "تسجيل الدخول لمقهى قائم")}
+            </Link>
+          </div>
+          <p className="mt-8 text-center text-sm text-muted-foreground">
+            {t("Every café registration is reviewed by our team before your workspace goes live.", "كل تسجيل مقهى يراجعه فريقنا قبل تفعيل مساحة عملك.")}
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section id="pricing" className="relative overflow-hidden py-16 lg:py-24">
       <img src={LP.pricingCoffeeBag} alt="" className="pointer-events-none absolute left-0 top-[8%] z-0 hidden w-[16%] lg:block" />
