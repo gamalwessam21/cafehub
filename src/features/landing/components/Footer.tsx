@@ -6,12 +6,14 @@ import { CupMark } from "@/shared/components/brand/Logo";
 import { Reveal } from "@/shared/components/brand/Reveal";
 import { useI18n } from "@/i18n";
 import { LP } from "@/assets/lp";
+import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 
 export function Footer() {
   const { t } = useI18n();
   const [email, setEmail] = useState("");
+  const isApi = getActiveDataSourceMode() === "api";
   const cols = [
-    { title: t("Platform", "المنصة"), links: [[t("Features", "المميزات"), "#features"], [t("QR ordering", "الطلب بالـQR"), "#our-story"], [t("Pricing", "الأسعار"), "#pricing"], [t("Live demo", "النسخة التجريبية"), "/demo"]] },
+    { title: t("Platform", "المنصة"), links: [[t("Features", "المميزات"), "#features"], [t("QR ordering", "الطلب بالـQR"), "#our-story"], [t("Pricing", "الأسعار"), "#pricing"], isApi ? [t("Sign in", "تسجيل الدخول"), "/login"] : [t("Live demo", "النسخة التجريبية"), "/demo"]] },
     { title: t("Company", "الشركة"), links: [[t("Our Story", "قصتنا"), "#our-story"], [t("FAQ", "أسئلة بتتكرر"), "#faq"], [t("Get started", "ابدأ دلوقتي"), "/get-started"]] },
     { title: t("Support", "الدعم"), links: [[t("Help centre", "المساعدة"), "#faq"], [t("support@cafehub.app", "support@cafehub.app"), "mailto:support@cafehub.app"]] },
   ] as const;
@@ -51,7 +53,7 @@ export function Footer() {
               e.preventDefault();
               if (!/^\S+@\S+\.\S+$/.test(email)) { toast.error(t("Enter a valid email address.", "اكتب إيميل صح.")); return; }
               setEmail("");
-              toast.success(t("Subscribed (demo) — no email will be sent.", "اشتركت (تجريبي) — مش هيوصلك إيميل."));
+              toast.info(isApi ? t("Newsletter signup is coming soon.", "الاشتراك في النشرة البريدية سيتاح قريبًا.") : t("Subscribed (demo) — no email will be sent.", "اشتركت (تجريبي) — مش هيوصلك إيميل."));
             }}
           >
             <label className="sr-only" htmlFor="nl">{t("Email", "الإيميل")}</label>

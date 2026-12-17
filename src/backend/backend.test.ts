@@ -37,12 +37,14 @@ describe("backend/config", () => {
     expect(() => normalizeBaseUrl("not-a-url")).toThrow();
   });
 
-  it("parses valid data source modes and defaults to demo", () => {
-    expect(parseDataSourceMode(undefined)).toBe("demo");
-    expect(parseDataSourceMode("demo")).toBe("demo");
-    expect(parseDataSourceMode("api")).toBe("api");
-    expect(parseDataSourceMode("hybrid")).toBe("hybrid");
-    expect(() => parseDataSourceMode("invalid")).toThrow();
+  it("parses valid data source modes, defaults to api, and enforces api in production", () => {
+    expect(parseDataSourceMode(undefined, false)).toBe("api");
+    expect(parseDataSourceMode("demo", false)).toBe("demo");
+    expect(parseDataSourceMode("api", false)).toBe("api");
+    expect(parseDataSourceMode("hybrid", false)).toBe("hybrid");
+    expect(parseDataSourceMode("demo", true)).toBe("api");
+    expect(parseDataSourceMode("hybrid", true)).toBe("api");
+    expect(() => parseDataSourceMode("invalid", false)).toThrow();
   });
 
   it("validates timeout values", () => {

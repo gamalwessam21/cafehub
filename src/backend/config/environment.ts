@@ -21,6 +21,10 @@ function readEnvVar(key: string): string | undefined {
   return undefined;
 }
 
+export function isProductionBuild(): boolean {
+  return typeof import.meta !== "undefined" && Boolean((import.meta.env as Record<string, unknown> | undefined)?.PROD);
+}
+
 export function normalizeBaseUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -38,8 +42,9 @@ export function normalizeBaseUrl(raw: string): string {
   return trimmed.replace(/\/+$/, "");
 }
 
-export function parseDataSourceMode(raw: string | undefined): DataSourceMode {
-  if (!raw) return "demo";
+export function parseDataSourceMode(raw: string | undefined, isProd = isProductionBuild()): DataSourceMode {
+  if (isProd) return "api";
+  if (!raw) return "api";
   if (raw === "demo" || raw === "api" || raw === "hybrid") return raw;
   throw new Error(`Invalid VITE_DATA_SOURCE_MODE: "${raw}". Expected "demo", "api", or "hybrid".`);
 }

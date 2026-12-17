@@ -1,9 +1,10 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, PlayCircle } from "lucide-react";
+import { ArrowRight, LogIn, PlayCircle } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { useI18n } from "@/i18n";
 import { LP } from "@/assets/lp";
+import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 
 /** Step in the hero entrance sequence (see `.hero-seq` / `.hero-vis` in styles.css). */
 const seq = (n: number) => ({ "--seq": n }) as CSSProperties;
@@ -88,12 +89,21 @@ export function Hero() {
                 <ArrowRight className="flip-rtl" />
               </a>
             </Button>
-            <Button asChild variant="ghost" size="lg" className="text-primary">
-              <Link to="/demo">
-                <PlayCircle />
-                {t("Open live demo", "جرّب النسخة التجريبية")}
-              </Link>
-            </Button>
+            {getActiveDataSourceMode() === "api" ? (
+              <Button asChild variant="ghost" size="lg" className="text-primary">
+                <Link to="/login">
+                  <LogIn className="flip-rtl" />
+                  {t("Sign in", "تسجيل الدخول")}
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild variant="ghost" size="lg" className="text-primary">
+                <Link to="/demo">
+                  <PlayCircle />
+                  {t("Open live demo", "جرّب النسخة التجريبية")}
+                </Link>
+              </Button>
+            )}
           </div>
         </div>
 

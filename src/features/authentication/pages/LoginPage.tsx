@@ -201,6 +201,12 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
             {t("Sign in", "دخول")}
           </Button>
         </div>
+        <p className="border-t border-border/60 pt-4 text-center text-sm text-muted-foreground">
+          {t("New café on CafeHub?", "مقهى جديد على CafeHub؟")}{" "}
+          <Link to="/get-started" className="font-semibold text-secondary hover:underline">
+            {t("Create café account", "إنشاء حساب مقهى")}
+          </Link>
+        </p>
       </form>
       {!isApiAuth && (
         <div className="mt-10 rounded-2xl border border-dashed border-border bg-tint p-5">

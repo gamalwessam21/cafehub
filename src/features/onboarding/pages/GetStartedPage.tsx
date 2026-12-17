@@ -260,19 +260,21 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
                 ))}
               </div>
             </Field>
-            <div className="rounded-2xl border border-dashed border-secondary/50 bg-warning-soft/60 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-semibold text-warning">{t("Simulated checkout — no real payment is taken", "دفع تجريبي — لن يتم خصم أي مبلغ")}</p>
-                <DemoTag />
+            {!isApiOnboarding && (
+              <div className="rounded-2xl border border-dashed border-secondary/50 bg-warning-soft/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-warning">{t("Simulated checkout — no real payment is taken", "دفع تجريبي — لن يتم خصم أي مبلغ")}</p>
+                  <DemoTag />
+                </div>
+                <div className="mt-3 flex gap-2">
+                  {(["success", "failure"] as const).map((o) => (
+                    <button type="button" key={o} onClick={() => setOutcome(o)} className={cn("press rounded-lg border px-3 py-1.5 text-xs font-semibold", outcome === o ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card")}>
+                      {o === "success" ? t("Outcome: success", "النتيجة: نجاح") : t("Outcome: declined", "النتيجة: رفض")}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="mt-3 flex gap-2">
-                {(["success", "failure"] as const).map((o) => (
-                  <button type="button" key={o} onClick={() => setOutcome(o)} className={cn("press rounded-lg border px-3 py-1.5 text-xs font-semibold", outcome === o ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card")}>
-                    {o === "success" ? t("Outcome: success", "النتيجة: نجاح") : t("Outcome: declined", "النتيجة: رفض")}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
             {failed && (
               <div className="row-in flex gap-3 rounded-2xl border border-destructive/30 bg-danger-soft p-4" role="alert">
                 <XCircle className="size-5 shrink-0 text-destructive" />

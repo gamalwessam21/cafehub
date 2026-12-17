@@ -24,7 +24,7 @@ export function CustomizerBody({ product, onAdd, showImage = true }: { product: 
   const img = productImage(product.image);
   return (
     <div className="flex flex-col">
-      {showImage && img && <div className="relative -mx-4 -mt-2 mb-4 aspect-[16/10] overflow-hidden sm:mx-0 sm:rounded-2xl"><img src={img} alt="" className="h-full w-full object-cover" /></div>}
+      {showImage && img && <div className="relative -mx-4 -mt-2 mb-4 aspect-[16/10] overflow-hidden sm:mx-0 sm:rounded-2xl"><img src={img} alt={L(product.name)} decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" /></div>}
       <h2 className="text-xl font-bold">{L(product.name)}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{L(product.description)}</p>
       <p className="mt-1 text-xs text-muted-foreground">~{product.prepMinutes} {t("min", "د")}</p>

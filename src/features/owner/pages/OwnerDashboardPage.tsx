@@ -337,7 +337,7 @@ function Dashboard() {
                 return (
                   <li key={p.productId} className="flex items-center gap-3">
                     <span className={cn("num grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold", i === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{i + 1}</span>
-                    {productImage(prod?.image) ? <img src={productImage(prod?.image)} alt="" className="size-11 shrink-0 rounded-xl object-cover" loading="lazy" /> : <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-chip"><ShoppingBag className="size-4 text-secondary" /></span>}
+                    {productImage(prod?.image) ? <img src={productImage(prod?.image)} alt={prod ? L(prod.name) : ""} className="size-11 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-chip"><ShoppingBag className="size-4 text-secondary" /></span>}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">{L(p.name)}</p>
                       <p className="truncate text-xs text-muted-foreground">{L(cat?.name)} · <span className="num">×{num(p.qty)}</span></p>

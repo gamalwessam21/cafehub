@@ -16,6 +16,7 @@ import { demo } from "@/state/demo/store";
 import { MAIN_CAFE } from "@/state/demo/seed";
 import type { Role } from "@/state/demo/types";
 import { useHydrated } from "@/shared/hooks/use-hydrated";
+import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 
 type Journey = { id: string; icon: typeof Rocket; en: string; ar: string; stepsEn: string[]; stepsAr: string[]; role: Role | null; to: string; params?: Record<string, string> };
 
@@ -35,6 +36,26 @@ const JOURNEYS: Journey[] = [
 
 export function DemoPage() {
   const { t, L } = useI18n();
+  if (getActiveDataSourceMode() === "api") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-hero px-4">
+        <div className="surface-card w-full max-w-md p-8 text-center">
+          <Logo className="justify-center" />
+          <h1 className="mt-6 text-2xl font-bold text-ink">{t("CafeHub SaaS Platform", "منصة CafeHub")}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {t(
+              "Demo mode is disabled in production. Sign in to your workspace or register a new café.",
+              "وضع العرض التجريبي معطّل في الإنتاج. سجّل الدخول إلى مساحة عملك أو سجّل مقهى جديدًا.",
+            )}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button asChild variant="hero"><Link to="/login">{t("Sign in", "تسجيل الدخول")}</Link></Button>
+            <Button asChild variant="outline"><Link to="/get-started">{t("Create café account", "إنشاء حساب مقهى")}</Link></Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const hydrated = useHydrated();
   const data = useData();
   const nav = useNavigate();

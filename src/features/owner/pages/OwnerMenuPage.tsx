@@ -135,7 +135,7 @@ export function OwnerMenuPage() {
                 return (
                   <li key={p.id} className={cn("row-in surface-card overflow-hidden", !p.active && "opacity-80")} style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
                     <div className="flex gap-3 p-4">
-                      <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-muted">{img ? <img src={img} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-muted-foreground"><ImageOff className="size-5" /></div>}</div>
+                      <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-muted">{img ? <img src={img} alt={L(p.name)} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-muted-foreground"><ImageOff className="size-5" /></div>}</div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2"><p className="font-bold leading-snug">{L(p.name)}</p><button onClick={() => setEdit({ p, isNew: false })} className="press grid size-8 shrink-0 place-items-center rounded-lg hover:bg-muted" aria-label={t("Edit", "تعديل")}><Pencil className="size-4" /></button></div>
                         <p className="text-xs text-muted-foreground">{L(cats.find((c) => c.id === p.categoryId)?.name)} · {p.station === "bar" ? t("Bar", "البار") : t("Kitchen", "المطبخ")}</p>

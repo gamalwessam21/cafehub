@@ -130,7 +130,7 @@ export function GuestMenuPage({ tableId }: { tableId: string }) {
             <div className="mt-1.5 flex items-center gap-2"><span className="num font-bold text-secondary">{money(p.price)}</span>{p.tags.includes("popular") && <span className="rounded-full bg-chip px-2 py-0.5 text-[10px] font-bold text-primary">{t("Popular", "الأكثر طلبًا")}</span>}{!ok && <span className="text-[11px] font-semibold text-destructive">{t("Unavailable now", "غير متاح الآن")}</span>}</div>
           </div>
           <div className="relative size-24 shrink-0 overflow-hidden rounded-2xl bg-muted">
-            {img && <img src={img} alt="" loading="lazy" className="h-full w-full object-cover" />}
+            {img && <img src={img} alt={L(p.name)} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" />}
             {ok && <span className="absolute bottom-1.5 end-1.5 grid size-8 place-items-center rounded-full bg-card text-primary shadow-card"><Plus className="size-4" /></span>}
           </div>
         </button>

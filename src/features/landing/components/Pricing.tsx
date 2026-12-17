@@ -8,6 +8,7 @@ import { DEMO, planPrice } from "@/state/demo/config";
 import { cn } from "@/shared/utils/cn";
 import { LP } from "@/assets/lp";
 import { SectionHeading } from "./SectionHeading";
+import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 
 export function Pricing() {
   const { t, L, money } = useI18n();
@@ -28,7 +29,7 @@ export function Pricing() {
               </button>
             ))}
           </div>
-          <DemoTag label={t("Demo pricing — final plans are not yet approved", "أسعار تجريبية — الباقات النهائية لسه متحددتش")} />
+          {getActiveDataSourceMode() !== "api" && <DemoTag label={t("Demo pricing — final plans are not yet approved", "أسعار تجريبية — الباقات النهائية لسه متحددتش")} />}
         </Reveal>
         <ul className="mx-auto mt-12 grid max-w-6xl items-stretch gap-6 md:grid-cols-3">
           {DEMO.plans.map((plan, i) => {
@@ -65,7 +66,11 @@ export function Pricing() {
             );
           })}
         </ul>
-        <p className="mt-8 text-center text-sm text-muted-foreground">{t("No fixed branch or table caps in the demo. Every plan is reviewed by our team before your café goes live.", "مفيش حد ثابت لعدد الفروع أو الترابيزات في النسخة التجريبية. وكل اشتراك فريقنا بيراجعه قبل ما الكافيه يشتغل.")}</p>
+        <p className="mt-8 text-center text-sm text-muted-foreground">
+          {getActiveDataSourceMode() === "api"
+            ? t("Every café registration is reviewed by our team before your workspace goes live.", "كل تسجيل مقهى يراجعه فريقنا قبل تفعيل مساحة عملك.")
+            : t("No fixed branch or table caps in the demo. Every plan is reviewed by our team before your café goes live.", "مفيش حد ثابت لعدد الفروع أو الترابيزات في النسخة التجريبية. وكل اشتراك فريقنا بيراجعه قبل ما الكافيه يشتغل.")}
+        </p>
       </div>
     </section>
   );

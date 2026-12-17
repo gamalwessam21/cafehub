@@ -7,11 +7,13 @@ import { useData } from "@/state/demo/hooks";
 import { demo } from "@/state/demo/store";
 import type { AppNotification } from "@/state/demo/types";
 import { cn } from "@/shared/utils/cn";
+import { getActiveDataSourceMode } from "@/backend/config/data-source.config";
 
 export function NotificationsBell({ audience, scopeId }: { audience: AppNotification["audience"]; scopeId?: string }) {
   const { t, L, relative } = useI18n();
+  const isApi = getActiveDataSourceMode() === "api";
   const data = useData();
-  const list = data.notifications.filter((n) => n.audience === audience && (!scopeId || n.scopeId === scopeId)).slice(0, 12);
+  const list = isApi ? [] : data.notifications.filter((n) => n.audience === audience && (!scopeId || n.scopeId === scopeId)).slice(0, 12);
   const unread = list.filter((n) => !n.read).length;
   return (
     <Popover>
@@ -46,7 +48,7 @@ export function NotificationsBell({ audience, scopeId }: { audience: AppNotifica
             );
           })}
         </ul>
-        <p className="border-t px-4 py-2 text-center text-[11px] text-muted-foreground">{t("Demo notifications — nothing is sent.", "إشعارات تجريبية — لا يتم إرسال شيء.")}</p>
+        {!isApi && <p className="border-t px-4 py-2 text-center text-[11px] text-muted-foreground">{t("Demo notifications — nothing is sent.", "إشعارات تجريبية — لا يتم إرسال شيء.")}</p>}
       </PopoverContent>
     </Popover>
   );

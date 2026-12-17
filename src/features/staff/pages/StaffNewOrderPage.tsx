@@ -71,7 +71,7 @@ export function StaffNewOrderPage() {
               return (
                 <li key={p.id}>
                   <button disabled={off} onClick={() => setPick(p)} className={cn("hover-lift surface-card w-full overflow-hidden text-start", off && "cursor-not-allowed opacity-50")}>
-                    <div className="aspect-[4/3] bg-muted">{img && <img src={img} alt="" loading="lazy" className="h-full w-full object-cover" />}</div>
+                    <div className="aspect-[4/3] bg-muted">{img && <img src={img} alt={L(p.name)} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" />}</div>
                     <div className="p-3"><p className="line-clamp-1 text-sm font-semibold">{L(p.name)}</p><p className="num text-sm font-bold text-secondary">{off ? t("Unavailable", "غير متاح") : money(p.price)}</p></div>
                   </button>
                 </li>
