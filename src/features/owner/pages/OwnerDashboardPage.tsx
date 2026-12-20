@@ -60,7 +60,7 @@ function ApiDashboard() {
   const [branchFilter, setBranchFilter] = useSelectedBranchFilter(slug);
   const branchesQ = useTenantBranchesQuery(slug, true);
   const profileQ = useTenantCafeProfileQuery(slug, true);
-  const branches = branchesQ.data?.items ?? [];
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => resolveOptionalBranchId(branchFilter, branches),
     [branchFilter, branches],

@@ -30,65 +30,72 @@ const COLS = [
 ] as const;
 
 export function StaffDashboardPage() {
-  const { t, L, money, relative, lang } = useI18n();
-  const { data, branch } = useStaffScope();
   const isApi = resolveDomainSource("staff") === "api";
+  if (isApi) return <ApiStaffDashboard />;
+  return <DemoStaffDashboard />;
+}
+
+function ApiStaffDashboard() {
+  const { t, money, relative, lang } = useI18n();
   const slug = getActiveTenantSlug();
-  const meQ = useTenantMeQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, true);
   const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? undefined;
-  const ordersQuery = useTenantOrdersQuery(slug, meBranchId ? { BranchId: meBranchId } : undefined, isApi);
+  const ordersQuery = useTenantOrdersQuery(slug, meBranchId ? { BranchId: meBranchId } : undefined, true);
   const acceptMut = useAcceptOrderMutation(slug ?? "");
+
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : ordersQuery.error instanceof ApiError
+      ? ordersQuery.error.toUserMessage(lang)
+      : ordersQuery.isError
+        ? t("Failed to load orders.", "تعذر تحميل الطلبات.")
+        : null;
+  const apiOrders = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
+  return (
+    <>
+      <PageHeader title={t("Live orders", "الطلبات المباشرة")} description={t("Live orders synced from CafeHub backend.", "الطلبات المباشرة المتزامنة مع خادم CafeHub.")} />
+      <ApiStatusBanner isLoading={ordersQuery.isLoading} errorMessage={errMsg} onRetry={() => void ordersQuery.refetch()} />
+      <div className="surface-card divide-y">
+        {apiOrders.map((o) => (
+          <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+            <div className="space-y-0.5">
+              <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""} · <span className="num">{money(o.totalAmount)}</span></p>
+              <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
+              {o.items.length > 0 && (
+                <p className="text-xs text-muted-foreground">{o.items.map((line) => `${line.quantity}× ${line.productName}${line.sizeName ? ` (${line.sizeName})` : ""}`).join(" · ")}</p>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={o.status} />
+              {slug && /pending/i.test(o.status) && (
+                <Button
+                  size="sm"
+                  disabled={acceptMut.isPending}
+                  onClick={() =>
+                    acceptMut.mutate(o.id, {
+                      onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
+                      onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
+                    })
+                  }
+                >
+                  <Check />
+                  {t("Accept", "قبول")}
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function DemoStaffDashboard() {
+  const { t, L, money, relative } = useI18n();
+  const { data, branch } = useStaffScope();
   const [open, setOpen] = useState<string | null>(null);
   const [sound, setSound] = useState(true);
   const [mobileCol, setMobileCol] = useState<(typeof COLS)[number]["key"]>("pending");
-
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : ordersQuery.error instanceof ApiError
-        ? ordersQuery.error.toUserMessage(lang)
-        : ordersQuery.isError
-          ? t("Failed to load orders.", "تعذر تحميل الطلبات.")
-          : null;
-    const apiOrders = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
-    return (
-      <>
-        <PageHeader title={t("Live orders", "الطلبات المباشرة")} description={t("Live orders synced from CafeHub backend.", "الطلبات المباشرة المتزامنة مع خادم CafeHub.")} />
-        <ApiStatusBanner isLoading={ordersQuery.isLoading} errorMessage={errMsg} onRetry={() => void ordersQuery.refetch()} />
-        <div className="surface-card divide-y">
-          {apiOrders.map((o) => (
-            <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-              <div className="space-y-0.5">
-                <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""} · <span className="num">{money(o.totalAmount)}</span></p>
-                <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
-                {o.items.length > 0 && (
-                  <p className="text-xs text-muted-foreground">{o.items.map((line) => `${line.quantity}× ${line.productName}${line.sizeName ? ` (${line.sizeName})` : ""}`).join(" · ")}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <StatusBadge status={o.status} />
-                {slug && /pending/i.test(o.status) && (
-                  <Button
-                    size="sm"
-                    disabled={acceptMut.isPending}
-                    onClick={() =>
-                      acceptMut.mutate(o.id, {
-                        onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
-                        onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
-                      })
-                    }
-                  >
-                    <Check />
-                    {t("Accept", "قبول")}
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </>
-    );
-  }
   const today = data.orders.filter((o) => o.branchId === branch.id && new Date(o.createdAt).getTime() >= startOfDay(Date.now()));
   const pending = today.filter((o) => o.status === "pending");
   const flash = useNewOrderAlert(pending.length, sound);

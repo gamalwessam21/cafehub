@@ -19,84 +19,95 @@ import { useTenantBranchesQuery, useTenantInsightsQuery } from "@/backend/query/
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerInsightsPage() {
-  const { t, money, pct, time, lang } = useI18n();
-  const { data, cafe } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
+  if (isApi) return <ApiOwnerInsights />;
+  return <DemoOwnerInsights />;
+}
+
+function ApiOwnerInsights() {
+  const { t, time, lang } = useI18n();
   const slug = getActiveTenantSlug();
   const { key, setKey, range, custom, setCustom } = useRange("7d", "owner-insights-range");
   const apiRange = useMemo(() => toApiDateRange(range), [range]);
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const branchesQ = useTenantBranchesQuery(slug, true);
   const apiBranchId = useMemo(
     () => resolveOptionalBranchId(branchFilter, branchesQ.data?.items ?? []),
     [branchFilter, branchesQ.data?.items],
   );
-  const insightsQ = useTenantInsightsQuery(slug, { ...apiRange, branchId: apiBranchId }, isApi);
+  const insightsQ = useTenantInsightsQuery(slug, { ...apiRange, branchId: apiBranchId }, true);
+
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : insightsQ.error instanceof ApiError
+      ? insightsQ.error.toUserMessage(lang)
+      : insightsQ.isError
+        ? t("Failed to load insights.", "تعذر تحميل الرؤى.")
+        : null;
+  const cards = insightsQ.data?.cards ?? [];
+  const source = insightsQ.data?.source;
+  const generatedAt = insightsQ.data?.generatedAt;
+  const reason = insightsQ.data?.reason;
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={<span className="inline-flex items-center gap-1.5"><Sparkles className="size-4" />{t("Business insights", "رؤى الأعمال")}</span>}
+        title={t("What your data is telling you", "ماذا تقول بياناتك")}
+        description={t("Live insights generated from your café's orders, payments, and stock.", "رؤى مباشرة مولّدة من طلبات ومدفوعات ومخزون مقهاك.")}
+        actions={
+          <Button variant="outline" onClick={() => void insightsQ.refetch()} disabled={insightsQ.isFetching}>
+            <RefreshCw className={insightsQ.isFetching ? "animate-spin" : ""} />
+            {t("Refresh", "تحديث")}
+          </Button>
+        }
+      />
+
+      <div className="surface-card mb-6 flex flex-wrap items-center gap-3 p-3 sm:p-4">
+        <BranchFilter className="h-10 w-full min-w-44 gap-2 rounded-xl sm:w-auto" />
+        <RangeTabs value={key} onChange={setKey} custom={custom} onCustom={setCustom} />
+        {generatedAt && (
+          <span className="num text-xs text-muted-foreground lg:ms-auto">
+            {source ? `${source} · ` : ""}
+            {t("Generated", "تم التوليد")} {time(generatedAt)}
+          </span>
+        )}
+      </div>
+
+      <ApiStatusBanner isLoading={insightsQ.isLoading} errorMessage={errMsg} onRetry={() => void insightsQ.refetch()} />
+
+      {reason && (
+        <div className="mb-4 rounded-xl border border-border bg-tint px-4 py-3 text-sm text-muted-foreground">
+          {reason}
+        </div>
+      )}
+
+      {!insightsQ.isLoading && !insightsQ.isError && cards.length === 0 ? (
+        <EmptyState
+          icon={Sparkles}
+          title={t("No insights yet", "لا توجد رؤى بعد")}
+          description={reason ?? t("Insights appear after sufficient order activity in the selected range.", "تظهر الرؤى بعد توفر نشاط طلبات كافٍ في الفترة المحددة.")}
+        />
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {cards.map((c, idx) => (
+            <ApiInsightCard key={`${c.title}-${idx}`} card={c} delay={idx * 60} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function DemoOwnerInsights() {
+  const { t, money, pct, time } = useI18n();
+  const { data, cafe } = useOwnerScope();
   const [stamp, setStamp] = useState(Date.now());
   const [loading, setLoading] = useState(false);
-
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : insightsQ.error instanceof ApiError
-        ? insightsQ.error.toUserMessage(lang)
-        : insightsQ.isError
-          ? t("Failed to load insights.", "تعذر تحميل الرؤى.")
-          : null;
-    const cards = insightsQ.data?.cards ?? [];
-    const source = insightsQ.data?.source;
-    const generatedAt = insightsQ.data?.generatedAt;
-    const reason = insightsQ.data?.reason;
-    return (
-      <>
-        <PageHeader
-          eyebrow={<span className="inline-flex items-center gap-1.5"><Sparkles className="size-4" />{t("Business insights", "رؤى الأعمال")}</span>}
-          title={t("What your data is telling you", "ماذا تقول بياناتك")}
-          description={t("Live insights generated from your café's orders, payments, and stock.", "رؤى مباشرة مولّدة من طلبات ومدفوعات ومخزون مقهاك.")}
-          actions={
-            <Button variant="outline" onClick={() => void insightsQ.refetch()} disabled={insightsQ.isFetching}>
-              <RefreshCw className={insightsQ.isFetching ? "animate-spin" : ""} />
-              {t("Refresh", "تحديث")}
-            </Button>
-          }
-        />
-
-        <div className="surface-card mb-6 flex flex-wrap items-center gap-3 p-3 sm:p-4">
-          <BranchFilter className="h-10 w-full min-w-44 gap-2 rounded-xl sm:w-auto" />
-          <RangeTabs value={key} onChange={setKey} custom={custom} onCustom={setCustom} />
-          {generatedAt && (
-            <span className="num text-xs text-muted-foreground lg:ms-auto">
-              {source ? `${source} · ` : ""}
-              {t("Generated", "تم التوليد")} {time(generatedAt)}
-            </span>
-          )}
-        </div>
-
-        <ApiStatusBanner isLoading={insightsQ.isLoading} errorMessage={errMsg} onRetry={() => void insightsQ.refetch()} />
-
-        {reason && (
-          <div className="mb-4 rounded-xl border border-border bg-tint px-4 py-3 text-sm text-muted-foreground">
-            {reason}
-          </div>
-        )}
-
-        {!insightsQ.isLoading && !insightsQ.isError && cards.length === 0 ? (
-          <EmptyState
-            icon={Sparkles}
-            title={t("No insights yet", "لا توجد رؤى بعد")}
-            description={reason ?? t("Insights appear after sufficient order activity in the selected range.", "تظهر الرؤى بعد توفر نشاط طلبات كافٍ في الفترة المحددة.")}
-          />
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {cards.map((c, idx) => (
-              <ApiInsightCard key={`${c.title}-${idx}`} card={c} delay={idx * 60} />
-            ))}
-          </div>
-        )}
-      </>
-    );
-  }
-  const insights = useMemo(() => computeInsights(data, cafe.id, { money, pct }), [data, cafe.id, money, pct, stamp]);
+  const insights = useMemo(() => {
+    void stamp;
+    return computeInsights(data, cafe.id, { money, pct });
+  }, [data, cafe.id, money, pct, stamp]);
   const refresh = () => { setLoading(true); setTimeout(() => { setStamp(Date.now()); setLoading(false); }, 900); };
   return (
     <>

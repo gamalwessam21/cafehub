@@ -35,7 +35,8 @@ export function ApiInsightCard({ card, delay = 0 }: { card: InsightsCard; delay?
           {card.evidence.map((e, i) => {
             const valNum = typeof e.value === "number" ? e.value : Number(e.value);
             const displayVal =
-              typeof e.value === "number" || (typeof e.value === "string" && e.value.trim() !== "" && Number.isFinite(valNum))
+              typeof e.value === "number" ||
+              (typeof e.value === "string" && e.value.trim() !== "" && Number.isFinite(valNum))
                 ? num(valNum)
                 : String(e.value);
             return (

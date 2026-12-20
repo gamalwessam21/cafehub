@@ -136,8 +136,20 @@ describe("Swagger 3.1.1 compliance & data mapping", () => {
       updatedAt: "2026-12-20T01:00:00Z",
       totalAmount: 185,
       items: [
-        { productName: "Flat White", sizeName: "Regular", quantity: 2, stationName: "Bar", addonNames: ["Oat Milk"] },
-        { productName: "Croissant", sizeName: "Standard", quantity: 1, stationName: "Kitchen", addonNames: [] },
+        {
+          productName: "Flat White",
+          sizeName: "Regular",
+          quantity: 2,
+          stationName: "Bar",
+          addonNames: ["Oat Milk"],
+        },
+        {
+          productName: "Croissant",
+          sizeName: "Standard",
+          quantity: 1,
+          stationName: "Kitchen",
+          addonNames: [],
+        },
       ],
     });
 
@@ -145,6 +157,11 @@ describe("Swagger 3.1.1 compliance & data mapping", () => {
     expect(adapted.tableNumber).toBe("7");
     expect(adapted.totalAmount).toBe(185);
     expect(adapted.items).toHaveLength(2);
-    expect(adapted.items[0]).toEqual({ productName: "Flat White", sizeName: "Regular", quantity: 2, addonNames: ["Oat Milk"] });
+    expect(adapted.items[0]).toEqual({
+      productName: "Flat White",
+      sizeName: "Regular",
+      quantity: 2,
+      addonNames: ["Oat Milk"],
+    });
   });
 });
