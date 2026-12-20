@@ -1,27 +1,40 @@
+import { useMemo, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/shared/components/layouts/PageHeader";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { StatusBadge } from "@/shared/components/ui/StatusBadge";
 import { Button } from "@/shared/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
+import { Input } from "@/shared/components/ui/input";
 import { OrderFeed } from "@/components/orders/OrderFeed";
+import { BranchFilter } from "../components/BranchFilter";
 import { useOwnerScope } from "../hooks/scope";
 import { useI18n } from "@/i18n";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 import { useAcceptOrderMutation, useRejectOrderMutation } from "@/backend/query/use-api-mutations";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerOrdersPage({ order }: { order?: string }) {
-  const { t, lang, relative } = useI18n();
+  const { t, lang, money, relative } = useI18n();
   const { cafe, branchId, data } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
-  const ordersQuery = useTenantOrdersQuery(slug, isApi);
+  const [branchFilter] = useSelectedBranchFilter(slug);
+  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const apiBranchId = useMemo(
+    () => resolveOptionalBranchId(branchFilter, branchesQ.data?.items ?? []),
+    [branchFilter, branchesQ.data?.items],
+  );
+  const ordersQuery = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, isApi);
   const acceptMut = useAcceptOrderMutation(slug ?? "");
   const rejectMut = useRejectOrderMutation(slug ?? "");
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("Unavailable");
 
   if (isApi) {
     const items = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
@@ -34,15 +47,26 @@ export function OwnerOrdersPage({ order }: { order?: string }) {
           : null;
     return (
       <>
-        <PageHeader title={t("Orders & billing", "الطلبات والفواتير")} description={t("Live orders loaded from CafeHub backend.", "الطلبات المباشرة المحمّلة من خادم CafeHub.")} />
+        <PageHeader
+          title={t("Orders & billing", "الطلبات والفواتير")}
+          description={t("Live orders loaded from CafeHub backend.", "الطلبات المباشرة المحمّلة من خادم CafeHub.")}
+          actions={<BranchFilter className="h-10 w-auto min-w-44 gap-2 rounded-xl" />}
+        />
         <ApiStatusBanner isLoading={ordersQuery.isLoading} errorMessage={errMsg} onRetry={() => void ordersQuery.refetch()} />
         {items.length > 0 && (
           <div className="surface-card divide-y">
             {items.map((o) => (
               <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div>
-                  <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""}</p>
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    #{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""} · <span className="num">{money(o.totalAmount)}</span>
+                  </p>
                   <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
+                  {o.items.length > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      {o.items.map((line) => `${line.quantity}× ${line.productName}${line.sizeName ? ` (${line.sizeName})` : ""}`).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusBadge status={o.status} />
@@ -65,15 +89,10 @@ export function OwnerOrdersPage({ order }: { order?: string }) {
                         size="sm"
                         variant="destructive"
                         disabled={acceptMut.isPending || rejectMut.isPending}
-                        onClick={() =>
-                          rejectMut.mutate(
-                            { orderId: o.id, body: { reason: "Unavailable" } },
-                            {
-                              onSuccess: () => toast.success(t("Order rejected", "تم رفض الطلب")),
-                              onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Reject failed", "فشل رفض الطلب")),
-                            },
-                          )
-                        }
+                        onClick={() => {
+                          setRejectReason("Unavailable");
+                          setRejectingId(o.id);
+                        }}
                       >
                         <X />
                         {t("Reject", "رفض")}
@@ -85,6 +104,42 @@ export function OwnerOrdersPage({ order }: { order?: string }) {
             ))}
           </div>
         )}
+        <Dialog open={Boolean(rejectingId)} onOpenChange={(open) => !open && setRejectingId(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("Reject order", "رفض الطلب")}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <Input
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder={t("Rejection reason", "سبب الرفض")}
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setRejectingId(null)}>{t("Cancel", "إلغاء")}</Button>
+                <Button
+                  variant="destructive"
+                  disabled={rejectMut.isPending || !rejectReason.trim()}
+                  onClick={() => {
+                    if (!rejectingId) return;
+                    rejectMut.mutate(
+                      { orderId: rejectingId, body: { reason: rejectReason.trim() } },
+                      {
+                        onSuccess: () => {
+                          setRejectingId(null);
+                          toast.success(t("Order rejected", "تم رفض الطلب"));
+                        },
+                        onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Reject failed", "فشل رفض الطلب")),
+                      },
+                    );
+                  }}
+                >
+                  {t("Confirm reject", "تأكيد الرفض")}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </>
     );
   }

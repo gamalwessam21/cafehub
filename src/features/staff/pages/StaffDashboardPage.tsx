@@ -17,7 +17,7 @@ import { useStaffScope } from "../hooks/scope";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 import { useAcceptOrderMutation } from "@/backend/query/use-api-mutations";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
@@ -34,7 +34,9 @@ export function StaffDashboardPage() {
   const { data, branch } = useStaffScope();
   const isApi = resolveDomainSource("staff") === "api";
   const slug = getActiveTenantSlug();
-  const ordersQuery = useTenantOrdersQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? undefined;
+  const ordersQuery = useTenantOrdersQuery(slug, meBranchId ? { BranchId: meBranchId } : undefined, isApi);
   const acceptMut = useAcceptOrderMutation(slug ?? "");
   const [open, setOpen] = useState<string | null>(null);
   const [sound, setSound] = useState(true);
@@ -56,9 +58,12 @@ export function StaffDashboardPage() {
         <div className="surface-card divide-y">
           {apiOrders.map((o) => (
             <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-              <div>
-                <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""}</p>
+              <div className="space-y-0.5">
+                <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""} · <span className="num">{money(o.totalAmount)}</span></p>
                 <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
+                {o.items.length > 0 && (
+                  <p className="text-xs text-muted-foreground">{o.items.map((line) => `${line.quantity}× ${line.productName}${line.sizeName ? ` (${line.sizeName})` : ""}`).join(" · ")}</p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <StatusBadge status={o.status} />

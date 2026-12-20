@@ -66,6 +66,8 @@ export interface UnifiedOrderFeedItem {
   status: string;
   customerName: string;
   submittedAt: string;
+  totalAmount: number;
+  items: { productName: string; sizeName: string; quantity: number; addonNames: string[] }[];
   source: "demo" | "api";
 }
 
@@ -78,6 +80,13 @@ export function adaptApiOrderFeedItem(dto: OrderFeedItem): UnifiedOrderFeedItem 
     status: dto.status,
     customerName: dto.guestDisplayName,
     submittedAt: dto.submittedAt,
+    totalAmount: Number(dto.totalAmount ?? 0),
+    items: (dto.items ?? []).map((line) => ({
+      productName: line.productName,
+      sizeName: line.sizeName,
+      quantity: Number(line.quantity ?? 0),
+      addonNames: line.addonNames ?? [],
+    })),
     source: "api",
   };
 }

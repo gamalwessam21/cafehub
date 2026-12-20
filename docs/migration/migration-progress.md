@@ -70,5 +70,10 @@
 ## Phase 5 — Gradual Feature Integration
 - [x] All 210 operations implemented at service layer (`17` Integrated in UI, `193` Service only) — tracked in `docs/backend/api-coverage-matrix.md`
 
-## Phase 6 — Final Verification
+## Phase 6 — Final Verification & Swagger 3.1.1 Compliance Audit
+- [x] Added `src/backend/tenant/branch-context.ts` (`formatApiDate`, `toApiDateRange`, `useSelectedBranchFilter`, `resolveOptionalBranchId`, `resolveRequiredBranchId`)
+- [x] Fixed `postOnboardingRequestsByIdPayments` (`Idempotency-Key` header + stable per-attempt key in `GetStartedPage.tsx`)
+- [x] Fixed `useTenantDashboardQuery`, `useTenantDashboardLeakageQuery`, `useTenantInsightsQuery` (`from`, `to` `YYYY-MM-DD`, optional `branchId`) and wired full DTOs in `OwnerDashboardPage.tsx` & `OwnerInsightsPage.tsx`
+- [x] Fixed `useTenantPaymentsQuery`, `useTenantBillsQuery`, `useTenantOrdersQuery` (`BranchId` parameter + query-key isolation) and wired `OwnerPaymentsPage.tsx`, `StaffBillsPage.tsx`, `OwnerOrdersPage.tsx`, `StaffDashboardPage.tsx`
+- [x] Added `src/backend/swagger-compliance.test.ts` (6 tests); total 50 passing tests across 6 files
 - [x] See verification report (`tsc`, `test`, `build`, `lint`)

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Receipt, Search, Wifi } from "lucide-react";
 import { PageHeader, Section } from "@/shared/components/layouts/PageHeader";
 import { StatusBadge } from "@/shared/components/ui/StatusBadge";
@@ -14,7 +14,8 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantBillsQuery } from "@/backend/query/use-api-queries";
+import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBillsQuery, useTenantBranchesQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { useRecordCashPaymentMutation } from "@/backend/query/use-api-mutations";
 import { Button } from "@/shared/components/ui/button";
 import { toast } from "sonner";
@@ -25,7 +26,15 @@ export function StaffBillsPage() {
   const { data, branch } = useStaffScope();
   const isApi = resolveDomainSource("staff") === "api";
   const slug = getActiveTenantSlug();
-  const billsQuery = useTenantBillsQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const [branchFilter] = useSelectedBranchFilter(slug);
+  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const apiBranchId = useMemo(
+    () => meBranchId || resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []),
+    [meBranchId, branchFilter, branchesQ.data?.items],
+  );
+  const billsQuery = useTenantBillsQuery(slug, apiBranchId, isApi);
   const cashMut = useRecordCashPaymentMutation(slug ?? "");
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"open" | "paid">("open");
@@ -35,17 +44,30 @@ export function StaffBillsPage() {
   if (isApi) {
     const errMsg = !slug
       ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : billsQuery.error instanceof ApiError
-        ? billsQuery.error.toUserMessage(lang)
-        : billsQuery.isError
-          ? t("Failed to load bills.", "تعذر تحميل الفواتير.")
-          : null;
+      : branchesQ.error instanceof ApiError
+        ? branchesQ.error.toUserMessage(lang)
+        : billsQuery.error instanceof ApiError
+          ? billsQuery.error.toUserMessage(lang)
+          : billsQuery.isError
+            ? t("Failed to load bills.", "تعذر تحميل الفواتير.")
+            : null;
     const apiBills = billsQuery.data?.items ?? [];
+    const noBranchYet = !branchesQ.isLoading && !meQ.isLoading && !branchesQ.isError && !apiBranchId;
     return (
       <>
         <PageHeader title={t("Bills & payments", "الفواتير والمدفوعات")} description={t("Live bills from CafeHub backend.", "الفواتير المباشرة من خادم CafeHub.")} />
-        <ApiStatusBanner isLoading={billsQuery.isLoading} errorMessage={errMsg} onRetry={() => void billsQuery.refetch()} />
-        {!billsQuery.isLoading && !billsQuery.isError && apiBills.length === 0 ? (
+        <ApiStatusBanner
+          isLoading={(!meBranchId && branchesQ.isLoading) || (Boolean(apiBranchId) && billsQuery.isLoading)}
+          errorMessage={errMsg}
+          onRetry={() => void (apiBranchId ? billsQuery.refetch() : branchesQ.refetch())}
+        />
+        {noBranchYet ? (
+          <EmptyState
+            icon={Receipt}
+            title={t("No branch assigned", "لا يوجد فرع مخصص")}
+            description={t("A branch must exist before loading bills.", "يجب توفر فرع قبل تحميل الفواتير.")}
+          />
+        ) : !billsQuery.isLoading && !billsQuery.isError && apiBills.length === 0 ? (
           <EmptyState icon={Receipt} title={t("No bills found", "لا توجد فواتير")} />
         ) : (
           <div className="surface-card divide-y">

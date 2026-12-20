@@ -50,7 +50,7 @@ export function OwnerLayout() {
         title={isApi ? (profileQ.data?.cafeName ?? slug ?? t("CafeHub", "CafeHub")) : L(cafe.name)}
         subtitle={t("Owner portal", "بوابة المالك")}
         notifications={<NotificationsBell audience="owner" scopeId={isApi ? undefined : cafe.id} />}
-        headerExtra={isApi ? undefined : <BranchFilter className="hidden h-10 w-auto min-w-40 gap-2 md:flex" />}
+        headerExtra={<BranchFilter className="hidden h-10 w-auto min-w-40 gap-2 md:flex" />}
         footer={signOutFooter}
         groups={[
           { items: [

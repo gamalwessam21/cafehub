@@ -28,44 +28,341 @@ import {
 import { productImage } from "@/state/demo/images";
 import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
+import { ApiInsightCard } from "../components/ApiInsightCard";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantDashboardQuery } from "@/backend/query/use-api-queries";
+import { resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import {
+  useTenantBranchesQuery,
+  useTenantCafeProfileQuery,
+  useTenantDashboardLeakageQuery,
+  useTenantDashboardQuery,
+  useTenantInsightsQuery,
+} from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerDashboardPage() {
-  const { t, lang, money, num } = useI18n();
   const { data, cafe, tenant } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
-  const slug = getActiveTenantSlug();
-  const dashQ = useTenantDashboardQuery(slug, isApi);
 
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : dashQ.error instanceof ApiError
-        ? dashQ.error.toUserMessage(lang)
-        : dashQ.isError
-          ? t("Failed to load dashboard.", "تعذر تحميل لوحة التحكم.")
-          : null;
-    const d = dashQ.data;
-    return (
-      <>
-        <PageHeader title={t("Owner dashboard", "لوحة المالك")} description={t("Live café metrics from CafeHub backend.", "مؤشرات المقهى المباشرة من خادم CafeHub.")} />
-        <ApiStatusBanner isLoading={dashQ.isLoading} errorMessage={errMsg} onRetry={() => void dashQ.refetch()} />
-        {d && (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard icon={Coins} label={t("Sales", "المبيعات")} value={Number(d.metrics.sales ?? 0)} format={(n) => money(n)} tone="dark" />
-            <StatCard icon={ShoppingBag} label={t("Orders", "الطلبات")} value={Number(d.metrics.orders ?? 0)} format={(n) => num(n)} />
-          </div>
-        )}
-      </>
-    );
-  }
+  if (isApi) return <ApiDashboard />;
 
   const hasOrders = data.orders.some((o) => o.cafeId === cafe.id);
   if (!hasOrders) return <SetupChecklist ownerFirst={tenant?.ownerName.split(" ")[0] ?? ""} />;
   return <Dashboard />;
+}
+
+function ApiDashboard() {
+  const { t, lang, money, num, pct, dayMonth, hourLabel, time } = useI18n();
+  const slug = getActiveTenantSlug();
+  const { key, setKey, range, custom, setCustom, refresh } = useRange("7d", "owner-dashboard-range");
+  const apiRange = useMemo(() => toApiDateRange(range), [range]);
+  const [branchFilter, setBranchFilter] = useSelectedBranchFilter(slug);
+  const branchesQ = useTenantBranchesQuery(slug, true);
+  const profileQ = useTenantCafeProfileQuery(slug, true);
+  const branches = branchesQ.data?.items ?? [];
+  const apiBranchId = useMemo(
+    () => resolveOptionalBranchId(branchFilter, branches),
+    [branchFilter, branches],
+  );
+
+  const dashQ = useTenantDashboardQuery(slug, { ...apiRange, branchId: apiBranchId }, true);
+  const leakageQ = useTenantDashboardLeakageQuery(slug, { ...apiRange, branchId: apiBranchId }, true);
+  const insightsQ = useTenantInsightsQuery(slug, { ...apiRange, branchId: apiBranchId }, true);
+
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : dashQ.error instanceof ApiError
+      ? dashQ.error.toUserMessage(lang)
+      : dashQ.isError
+        ? t("Failed to load dashboard.", "تعذر تحميل لوحة التحكم.")
+        : null;
+
+  const d = dashQ.data;
+  const leakage = leakageQ.data;
+  const insights = insightsQ.data;
+
+  const branchName = apiBranchId
+    ? (branches.find((b) => b.id === apiBranchId)?.name ?? apiBranchId)
+    : t("All branches", "كل الفروع");
+  const rangeLabel =
+    key === "today"
+      ? t("Today", "اليوم")
+      : key === "7d"
+        ? t("Last 7 days", "آخر 7 أيام")
+        : key === "30d"
+          ? t("Last 30 days", "آخر 30 يومًا")
+          : `${dayMonth(range.from)} – ${dayMonth(range.to)}`;
+
+  const onRefresh = () => {
+    refresh();
+    void Promise.all([dashQ.refetch(), leakageQ.refetch(), insightsQ.refetch()]);
+    toast.success(t("Dashboard refreshed", "تم تحديث اللوحة"));
+  };
+
+  const sales = Number(d?.metrics.sales ?? 0);
+  const collected = Number(d?.metrics.collected ?? 0);
+  const ordersCount = Number(d?.metrics.orders ?? 0);
+  const aov = d?.metrics.averageOrderValue != null ? Number(d.metrics.averageOrderValue) : null;
+  const cashPay = Number(d?.metrics.paymentSplit?.cash ?? 0);
+  const onlinePay = Number(d?.metrics.paymentSplit?.online ?? 0);
+  const totalPay = cashPay + onlinePay;
+  const wifiRate = d?.metrics.wifiAttachRate?.rate != null ? Number(d.metrics.wifiAttachRate.rate) : null;
+  const wifiReason = d?.metrics.wifiAttachRate?.reason;
+  const peakData = useMemo(
+    () =>
+      (d?.metrics.peakHours ?? [])
+        .map((p) => ({ hour: Number(p.hour), orders: Number(p.orders) }))
+        .sort((a, b) => a.hour - b.hour),
+    [d?.metrics.peakHours],
+  );
+  const maxPeak = Math.max(0, ...peakData.map((p) => p.orders));
+  const bestBySales = (d?.metrics.bestSellersBySales ?? []).map((item) => ({
+    label: item.name,
+    value: Number(item.sales ?? 0),
+    sub: `${num(Number(item.quantity ?? 0))} ${t("sold", "مبيع")}`,
+  }));
+  const bestByQty = (d?.metrics.bestSellersByQuantity ?? []).map((item) => ({
+    label: item.name,
+    value: Number(item.quantity ?? 0),
+    sub: money(Number(item.sales ?? 0)),
+  }));
+  const nearExpiry = d?.metrics.nearExpiryItems ?? [];
+  const leakageSignalsList = leakage?.signals ?? [];
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={
+          <span className="inline-flex items-center gap-2 text-xs font-semibold text-secondary">
+            <Store className="size-3.5" />
+            {profileQ.data?.cafeName ?? slug ?? t("CafeHub", "CafeHub")}
+          </span>
+        }
+        title={t("Owner dashboard", "لوحة المالك")}
+        description={t("Live café metrics, leakage signals, and AI insights from CafeHub backend.", "مؤشرات المقهى المباشرة وإشارات التسرب ورؤى الذكاء الاصطناعي من خادم CafeHub.")}
+        actions={
+          <>
+            <Button asChild variant="outline" size="sm"><Link to="/owner/orders"><ClipboardList />{t("Live orders", "الطلبات الحية")}</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link to="/owner/menu"><BookOpen />{t("Edit menu", "تعديل القائمة")}</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link to="/owner/inventory"><PackagePlus />{t("Receive stock", "استلام مخزون")}</Link></Button>
+          </>
+        }
+      />
+
+      <div className="surface-card mb-6 flex flex-wrap items-center gap-x-3 gap-y-3 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <BranchFilter className="h-10 w-full min-w-44 gap-2 rounded-xl sm:w-auto" />
+          <RangeTabs value={key} onChange={setKey} custom={custom} onCustom={setCustom} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2 lg:ms-auto">
+          <ul className="flex flex-wrap items-center gap-1.5 text-xs" aria-label={t("Active filters", "عوامل التصفية النشطة")}>
+            <li className="inline-flex items-center gap-1 rounded-full bg-chip px-2.5 py-1 font-semibold text-primary">
+              <Store className="size-3" />{branchName}
+              {apiBranchId && (
+                <button
+                  type="button"
+                  onClick={() => setBranchFilter("all")}
+                  className="ms-0.5 rounded-full p-0.5 hover:bg-sand"
+                  aria-label={t("Clear branch filter", "إلغاء تصفية الفرع")}
+                >
+                  <X className="size-3" />
+                </button>
+              )}
+            </li>
+            <li className="num inline-flex items-center gap-1 rounded-full bg-chip px-2.5 py-1 font-semibold text-primary">
+              <Clock className="size-3" />{rangeLabel}
+              {key !== "7d" && (
+                <button
+                  type="button"
+                  onClick={() => setKey("7d")}
+                  className="ms-0.5 rounded-full p-0.5 hover:bg-sand"
+                  aria-label={t("Reset date range", "إعادة ضبط الفترة")}
+                >
+                  <X className="size-3" />
+                </button>
+              )}
+            </li>
+          </ul>
+          <Button variant="ghost" size="sm" onClick={onRefresh} disabled={dashQ.isFetching} className="text-muted-foreground">
+            <RefreshCw className={dashQ.isFetching ? "animate-spin" : ""} />
+            {t("Refresh", "تحديث")}
+          </Button>
+        </div>
+      </div>
+
+      <ApiStatusBanner isLoading={dashQ.isLoading} errorMessage={errMsg} onRetry={() => void dashQ.refetch()} />
+
+      {d && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+            <StatCard icon={Coins} tone="dark" label={t("Sales", "المبيعات")} value={sales} format={(n) => money(n)} />
+            <StatCard icon={Banknote} label={t("Collected", "المحصّل")} value={collected} format={(n) => money(n)} delay={60} />
+            <StatCard icon={ShoppingBag} label={t("Orders", "الطلبات")} value={ordersCount} format={(n) => num(n)} delay={120} />
+            <StatCard
+              icon={Receipt}
+              label={t("Average order value", "متوسط قيمة الطلب")}
+              value={aov ?? 0}
+              format={(n) => (aov === null ? "—" : money(n))}
+              delay={180}
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Section title={t("Payment split", "توزيع الدفع")} icon={CreditCard} collapseId="api-dash-pay">
+              <div className="space-y-3">
+                <SplitBar
+                  parts={[
+                    { label: t("Cash", "نقدًا"), value: cashPay, color: "var(--chart-1)" },
+                    { label: t("Online", "إلكتروني"), value: onlinePay, color: "var(--chart-2)" },
+                  ]}
+                />
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div className="rounded-xl bg-tint p-3">
+                    <p className="text-xs text-muted-foreground">{t("Cash", "نقدًا")}</p>
+                    <p className="num mt-0.5 font-bold">{money(cashPay)}</p>
+                    <p className="num text-xs text-muted-foreground">{totalPay > 0 ? pct((cashPay / totalPay) * 100) : "—"}</p>
+                  </div>
+                  <div className="rounded-xl bg-tint p-3">
+                    <p className="text-xs text-muted-foreground">{t("Online", "إلكتروني")}</p>
+                    <p className="num mt-0.5 font-bold">{money(onlinePay)}</p>
+                    <p className="num text-xs text-muted-foreground">{totalPay > 0 ? pct((onlinePay / totalPay) * 100) : "—"}</p>
+                  </div>
+                </div>
+              </div>
+            </Section>
+
+            <Section title={t("WiFi attach rate", "معدل إرفاق الواي فاي")} icon={Wifi} collapseId="api-dash-wifi">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="num text-3xl font-bold text-ink">
+                    {wifiRate !== null ? pct(wifiRate <= 1 ? wifiRate * 100 : wifiRate) : "—"}
+                  </p>
+                  {wifiReason && <p className="mt-1 text-sm text-muted-foreground">{wifiReason}</p>}
+                </div>
+              </div>
+            </Section>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Section title={t("Peak hours", "ساعات الذروة")} icon={Clock} collapseId="api-dash-peaks">
+              {peakData.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("No hourly order data in this range.", "لا توجد بيانات ساعات ذروة في هذه الفترة.")}</p>
+              ) : (
+                <BarsChart
+                  data={peakData}
+                  dataKey="orders"
+                  xKey="hour"
+                  fmt={(n) => `${num(n)} ${t("orders", "طلب")}`}
+                  xFmt={(h) => hourLabel(Number(h))}
+                  highlight={(row) => Number(row.orders) === maxPeak && maxPeak > 0}
+                />
+              )}
+            </Section>
+
+            <Section title={t("Best sellers", "الأكثر مبيعًا")} icon={Trophy} collapseId="api-dash-top">
+              <Tabs defaultValue="sales">
+                <TabsList className="mb-3">
+                  <TabsTrigger value="sales">{t("By sales", "حسب المبيعات")}</TabsTrigger>
+                  <TabsTrigger value="quantity">{t("By quantity", "حسب الكمية")}</TabsTrigger>
+                </TabsList>
+                <TabsContent value="sales">
+                  {bestBySales.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t("No best sellers in this range.", "لا توجد أصناف مباعة في هذه الفترة.")}</p>
+                  ) : (
+                    <BarList items={bestBySales} fmt={(n) => money(n)} />
+                  )}
+                </TabsContent>
+                <TabsContent value="quantity">
+                  {bestByQty.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t("No best sellers in this range.", "لا توجد أصناف مباعة في هذه الفترة.")}</p>
+                  ) : (
+                    <BarList items={bestByQty} fmt={(n) => num(n)} />
+                  )}
+                </TabsContent>
+              </Tabs>
+            </Section>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Section
+              title={t("Near-expiry stock", "مخزون قريب الانتهاء")}
+              icon={AlertTriangle}
+              collapseId="api-dash-expiry"
+              actions={<Button asChild variant="ghost" size="sm"><Link to="/owner/inventory">{t("Inventory", "المخزون")}</Link></Button>}
+            >
+              {nearExpiry.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("No near-expiry batches.", "لا توجد دفعات قريبة الانتهاء.")}</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {nearExpiry.map((item) => (
+                    <li key={`${item.itemId}-${item.batchId}`} className="flex items-center justify-between gap-2 rounded-xl bg-tint px-3 py-2">
+                      <span className="truncate font-medium">{item.itemName}</span>
+                      <span className="num shrink-0 text-xs text-muted-foreground">{item.expiryDate}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+
+            <Section
+              title={t("Leakage signals", "إشارات التسرب")}
+              icon={ShieldAlert}
+              collapseId="api-dash-leakage"
+              description={t(`${num(Number(d.leakage?.signalCount ?? leakageSignalsList.length))} signals`, `${num(Number(d.leakage?.signalCount ?? leakageSignalsList.length))} إشارة`)}
+            >
+              {leakageQ.isLoading ? (
+                <div className="skeleton-shimmer h-28 rounded-xl" />
+              ) : (
+                <div className="space-y-3">
+                  {leakage?.notice && <p className="text-xs text-muted-foreground">{leakage.notice}</p>}
+                  {leakageSignalsList.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t("No leakage signals in this range.", "لا توجد إشارات تسرب في هذه الفترة.")}</p>
+                  ) : (
+                    <ul className="space-y-2 text-sm">
+                      {leakageSignalsList.map((sig) => (
+                        <li key={sig.key} className="flex items-center justify-between gap-3 rounded-xl bg-tint px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{sig.key}</p>
+                            <p className="num text-xs text-muted-foreground">
+                              {num(Number(sig.count))} {t("events", "حالة")} · {sig.contributors.length} {t("contributors", "مساهم")}
+                            </p>
+                          </div>
+                          <span className="num shrink-0 font-bold text-ink">{money(Number(sig.value))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </Section>
+          </div>
+
+          <Section
+            title={t("AI Business Insights", "رؤى الأعمال بالذكاء الاصطناعي")}
+            icon={Sparkles}
+            collapseId="api-dash-insights"
+            description={insights?.generatedAt ? `${insights.source ? `${insights.source} · ` : ""}${time(insights.generatedAt)}` : undefined}
+            actions={<Button asChild variant="ghost" size="sm"><Link to="/owner/insights">{t("All insights", "كل الرؤى")}</Link></Button>}
+          >
+            {insightsQ.isLoading ? (
+              <div className="grid gap-4 md:grid-cols-2"><div className="skeleton-shimmer h-40 rounded-2xl" /><div className="skeleton-shimmer h-40 rounded-2xl" /></div>
+            ) : insights?.cards?.length ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                {insights.cards.slice(0, 4).map((card, idx) => (
+                  <ApiInsightCard key={`${card.title}-${idx}`} card={card} delay={idx * 50} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {insights?.reason ?? t("No insights available for the selected range.", "لا توجد رؤى متاحة للفترة المحددة.")}
+              </p>
+            )}
+          </Section>
+        </div>
+      )}
+    </>
+  );
 }
 
 function SetupChecklist({ ownerFirst }: { ownerFirst: string }) {

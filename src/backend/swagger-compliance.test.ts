@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearTokenSession, setTokenSession } from "./auth/token-storage";
+import {
+  formatApiDate,
+  resolveOptionalBranchId,
+  resolveRequiredBranchId,
+  toApiDateRange,
+} from "./tenant/branch-context";
+import { postOnboardingRequestsByIdPayments } from "./modules/onboarding.service";
+import { getDashboard, getDashboardLeakage, getInsights } from "./modules/tenant-profile.service";
+import { getBills, getPayments } from "./modules/orders.service";
+import { adaptApiOrderFeedItem } from "./adapters/domain-adapters";
+
+const FUTURE = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("Swagger 3.1.1 compliance & data mapping", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    clearTokenSession("admin");
+    clearTokenSession("tenant");
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("formats local calendar YYYY-MM-DD dates and converts date ranges accurately", () => {
+    const d1 = new Date(2026, 11, 5, 23, 59, 59);
+    const d2 = new Date(2026, 11, 12, 0, 15, 0);
+    expect(formatApiDate(d1)).toBe("2026-12-05");
+    expect(toApiDateRange({ from: d1.getTime(), to: d2.getTime() })).toEqual({
+      from: "2026-12-05",
+      to: "2026-12-12",
+    });
+  });
+
+  it("resolves optional and required branch IDs consistently", () => {
+    const branches = [{ id: "b-1" }, { id: "b-2" }];
+    expect(resolveOptionalBranchId("all", branches)).toBeUndefined();
+    expect(resolveOptionalBranchId("b-2", branches)).toBe("b-2");
+    expect(resolveOptionalBranchId("missing", branches)).toBeUndefined();
+
+    expect(resolveRequiredBranchId("all", branches)).toBe("b-1");
+    expect(resolveRequiredBranchId("b-2", branches)).toBe("b-2");
+    expect(resolveRequiredBranchId("missing", branches)).toBe("b-1");
+    expect(resolveRequiredBranchId("all", [])).toBeUndefined();
+  });
+
+  it("sends required Idempotency-Key header on POST /api/v1/onboarding/requests/{id}/payments", async () => {
+    const seenHeaders: string[] = [];
+    globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = init?.headers as Headers;
+      seenHeaders.push(headers.get("Idempotency-Key") ?? "");
+      return jsonResponse({ requestId: "req-1", paymentId: "pay-1", status: "Succeeded" });
+    }) as unknown as typeof fetch;
+
+    await postOnboardingRequestsByIdPayments("req-1", "idem-fixed-123");
+    expect(seenHeaders[0]).toBe("idem-fixed-123");
+
+    await postOnboardingRequestsByIdPayments("req-1");
+    expect(seenHeaders[1].length).toBeGreaterThan(0);
+  });
+
+  it("sends from, to, and optional branchId on dashboard, leakage, and insights endpoints", async () => {
+    setTokenSession("tenant", {
+      accessToken: "tok-owner",
+      accessTokenExpiresAt: FUTURE,
+      refreshToken: "refresh-tok",
+      refreshTokenExpiresAt: FUTURE,
+      tenantSlug: "roast",
+    });
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (url: string) => {
+      urls.push(url);
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    await getDashboard("roast", { from: "2026-12-01", to: "2026-12-07", branchId: "b-1" });
+    await getDashboardLeakage("roast", { from: "2026-12-01", to: "2026-12-07" });
+    await getInsights("roast", { from: "2026-12-01", to: "2026-12-07", branchId: "b-2" });
+
+    expect(urls[0]).toContain("/t/roast/api/v1/dashboard?");
+    expect(urls[0]).toContain("from=2026-12-01");
+    expect(urls[0]).toContain("to=2026-12-07");
+    expect(urls[0]).toContain("branchId=b-1");
+
+    expect(urls[1]).toContain("/t/roast/api/v1/dashboard/leakage?");
+    expect(urls[1]).toContain("from=2026-12-01");
+    expect(urls[1]).toContain("to=2026-12-07");
+    expect(urls[1]).not.toContain("branchId=");
+
+    expect(urls[2]).toContain("/t/roast/api/v1/insights?");
+    expect(urls[2]).toContain("branchId=b-2");
+  });
+
+  it("sends required BranchId query parameter on payments and bills endpoints", async () => {
+    setTokenSession("tenant", {
+      accessToken: "tok-owner",
+      accessTokenExpiresAt: FUTURE,
+      refreshToken: "refresh-tok",
+      refreshTokenExpiresAt: FUTURE,
+      tenantSlug: "roast",
+    });
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (url: string) => {
+      urls.push(url);
+      return jsonResponse({ items: [] });
+    }) as unknown as typeof fetch;
+
+    await getPayments("roast", { BranchId: "branch-9" });
+    await getBills("roast", { BranchId: "branch-9" });
+
+    expect(urls[0]).toContain("/t/roast/api/v1/payments?BranchId=branch-9");
+    expect(urls[1]).toContain("/t/roast/api/v1/bills?BranchId=branch-9");
+  });
+
+  it("maps OrderFeedItem totalAmount and item lines in adaptApiOrderFeedItem", () => {
+    const adapted = adaptApiOrderFeedItem({
+      id: "ord-10",
+      orderNumber: 42,
+      tableNumber: 7,
+      serviceType: "DineIn",
+      status: "Pending",
+      guestDisplayName: "Nour",
+      submittedAt: "2026-12-20T01:00:00Z",
+      responseDeadline: "2026-12-20T01:05:00Z",
+      updatedAt: "2026-12-20T01:00:00Z",
+      totalAmount: 185,
+      items: [
+        { productName: "Flat White", sizeName: "Regular", quantity: 2, stationName: "Bar", addonNames: ["Oat Milk"] },
+        { productName: "Croissant", sizeName: "Standard", quantity: 1, stationName: "Kitchen", addonNames: [] },
+      ],
+    });
+
+    expect(adapted.number).toBe("42");
+    expect(adapted.tableNumber).toBe("7");
+    expect(adapted.totalAmount).toBe(185);
+    expect(adapted.items).toHaveLength(2);
+    expect(adapted.items[0]).toEqual({ productName: "Flat White", sizeName: "Regular", quantity: 2, addonNames: ["Oat Milk"] });
+  });
+});

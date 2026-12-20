@@ -1,0 +1,112 @@
+import { useCallback, useSyncExternalStore } from "react";
+
+const BRANCH_STORAGE_PREFIX = "cafehub_selected_branch:";
+
+const listeners = new Set<() => void>();
+const memorySelection = new Map<string, string>();
+
+function notifyListeners(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * Formats a Date or epoch timestamp into a local-calendar `YYYY-MM-DD` string
+ * required by Swagger `format: "date"` query parameters (`from`, `to`).
+ */
+export function formatApiDate(timestampOrDate: number | Date): string {
+  const d = typeof timestampOrDate === "number" ? new Date(timestampOrDate) : timestampOrDate;
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function toApiDateRange(range: { from: number; to: number }): { from: string; to: string } {
+  return {
+    from: formatApiDate(range.from),
+    to: formatApiDate(range.to),
+  };
+}
+
+export function getSelectedBranchFilter(slug: string | null): string {
+  if (!slug) return "all";
+  const mem = memorySelection.get(slug);
+  if (mem) return mem;
+  if (typeof window !== "undefined") {
+    try {
+      const stored = window.sessionStorage.getItem(`${BRANCH_STORAGE_PREFIX}${slug}`);
+      if (stored && stored.trim().length > 0) {
+        memorySelection.set(slug, stored.trim());
+        return stored.trim();
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  return "all";
+}
+
+export function setSelectedBranchFilter(slug: string | null, branchId: string): void {
+  if (!slug) return;
+  const value = branchId && branchId.trim().length > 0 ? branchId.trim() : "all";
+  memorySelection.set(slug, value);
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(`${BRANCH_STORAGE_PREFIX}${slug}`, value);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  notifyListeners();
+}
+
+export function useSelectedBranchFilter(slug: string | null): [string, (branchId: string) => void] {
+  const value = useSyncExternalStore(
+    subscribe,
+    () => getSelectedBranchFilter(slug),
+    () => "all",
+  );
+  const setValue = useCallback(
+    (branchId: string) => {
+      setSelectedBranchFilter(slug, branchId);
+    },
+    [slug],
+  );
+  return [value, setValue];
+}
+
+/**
+ * Resolves an optional `branchId` query parameter (returns `undefined` when "all" is selected).
+ */
+export function resolveOptionalBranchId(
+  selectedFilter: string,
+  branches: readonly { id?: string | null }[],
+): string | undefined {
+  if (!selectedFilter || selectedFilter === "all") return undefined;
+  const match = branches.find((b) => b.id === selectedFilter);
+  return match?.id ?? undefined;
+}
+
+/**
+ * Resolves a required `BranchId` query parameter (falls back to the first available branch
+ * when "all" is selected, or `undefined` if the tenant has no branches yet).
+ */
+export function resolveRequiredBranchId(
+  selectedFilter: string,
+  branches: readonly { id?: string | null }[],
+): string | undefined {
+  if (selectedFilter && selectedFilter !== "all") {
+    const match = branches.find((b) => b.id === selectedFilter);
+    if (match?.id) return match.id;
+  }
+  return branches.find((b) => Boolean(b.id))?.id ?? undefined;
+}

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { isEgyptMobile } from "@/state/demo/util";
+import { useRef, useState } from "react";
+import { isEgyptMobile, uid } from "@/state/demo/util";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Check, CreditCard, Loader2, Lock, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -41,6 +41,7 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
   const [outcome, setOutcome] = useState<"success" | "failure">("success");
   const [paying, setPaying] = useState(false);
   const [failed, setFailed] = useState(false);
+  const paymentIdemRef = useRef<{ requestId: string; key: string } | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: "" })); };
 
   const steps = [t("Account", "الحساب"), t("Business", "النشاط"), t("Plan", "الباقة"), t("Payment", "الدفع")];
@@ -120,8 +121,12 @@ export function GetStartedPage({ initialPlan, initialBilling }: { initialPlan?: 
     setFailed(false);
     setApiError("");
     if (isApiOnboarding) {
+      if (!paymentIdemRef.current || paymentIdemRef.current.requestId !== requestId) {
+        paymentIdemRef.current = { requestId, key: uid("idem") };
+      }
       try {
-        await postOnboardingRequestsByIdPayments(requestId);
+        await postOnboardingRequestsByIdPayments(requestId, paymentIdemRef.current.key);
+        paymentIdemRef.current = null;
         setPaying(false);
         toast.success(t("Payment processed", "تمت معالجة الدفع"));
         navigate({ to: "/onboarding/$requestId", params: { requestId } });

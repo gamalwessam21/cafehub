@@ -12,7 +12,7 @@ import {
 } from "../modules/admin.service";
 import { getOnboardingRequestsByIdStatus } from "../modules/onboarding.service";
 import { getMe } from "../modules/tenant-auth.service";
-import { getCafeProfile, getDashboard, getInsights, getSubscription } from "../modules/tenant-profile.service";
+import { getCafeProfile, getDashboard, getDashboardLeakage, getInsights, getSubscription } from "../modules/tenant-profile.service";
 import { getBranches } from "../modules/branches.service";
 import { getOrders, getBills, getPayments } from "../modules/orders.service";
 import { getMenuProducts, getMenuCategories, getMenuImports } from "../modules/menu.service";
@@ -124,12 +124,35 @@ export function useTenantMeQuery(slug: string | null, enabled = true) {
   });
 }
 
-export function useTenantDashboardQuery(slug: string | null, enabled = true) {
+export function useTenantDashboardQuery(
+  slug: string | null,
+  query?: { from?: string; to?: string; branchId?: string },
+  enabled = true,
+) {
   const isApi = resolveDomainSource("owner") === "api";
+  const from = query?.from;
+  const to = query?.to;
+  const branchId = query?.branchId;
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "dashboard"),
-    queryFn: ({ signal }) => getDashboard(slug!, undefined, signal),
-    enabled: isApi && enabled && !!slug,
+    queryKey: queryKeys.tenant.domain(slug ?? "", "dashboard", from ?? "", to ?? "", branchId ?? "all"),
+    queryFn: ({ signal }) => getDashboard(slug!, { from, to, ...(branchId ? { branchId } : {}) }, signal),
+    enabled: isApi && enabled && !!slug && Boolean(from) && Boolean(to),
+  });
+}
+
+export function useTenantDashboardLeakageQuery(
+  slug: string | null,
+  query?: { from?: string; to?: string; branchId?: string },
+  enabled = true,
+) {
+  const isApi = resolveDomainSource("owner") === "api";
+  const from = query?.from;
+  const to = query?.to;
+  const branchId = query?.branchId;
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "dashboard-leakage", from ?? "", to ?? "", branchId ?? "all"),
+    queryFn: ({ signal }) => getDashboardLeakage(slug!, { from, to, ...(branchId ? { branchId } : {}) }, signal),
+    enabled: isApi && enabled && !!slug && Boolean(from) && Boolean(to),
   });
 }
 
@@ -142,11 +165,17 @@ export function useTenantBranchesQuery(slug: string | null, enabled = true) {
   });
 }
 
-export function useTenantOrdersQuery(slug: string | null, enabled = true) {
+export function useTenantOrdersQuery(
+  slug: string | null,
+  queryOrEnabled?: boolean | { BranchId?: string; Status?: string },
+  enabledArg = true,
+) {
   const isApi = resolveDomainSource("owner") === "api" || resolveDomainSource("staff") === "api";
+  const enabled = typeof queryOrEnabled === "boolean" ? queryOrEnabled : enabledArg;
+  const query = typeof queryOrEnabled === "object" && queryOrEnabled !== null ? queryOrEnabled : undefined;
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "orders"),
-    queryFn: ({ signal }) => getOrders(slug!, undefined, signal),
+    queryKey: queryKeys.tenant.domain(slug ?? "", "orders", query?.BranchId ?? "all", query?.Status ?? "all"),
+    queryFn: ({ signal }) => getOrders(slug!, query, signal),
     enabled: isApi && enabled && !!slug,
   });
 }
@@ -196,21 +225,21 @@ export function useTenantStaffQuery(slug: string | null, enabled = true) {
   });
 }
 
-export function useTenantBillsQuery(slug: string | null, enabled = true) {
+export function useTenantBillsQuery(slug: string | null, branchId?: string | null, enabled = true) {
   const isApi = resolveDomainSource("staff") === "api";
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "bills"),
-    queryFn: ({ signal }) => getBills(slug!, undefined, signal),
-    enabled: isApi && enabled && !!slug,
+    queryKey: queryKeys.tenant.domain(slug ?? "", "bills", branchId ?? ""),
+    queryFn: ({ signal }) => getBills(slug!, { BranchId: branchId! }, signal),
+    enabled: isApi && enabled && !!slug && Boolean(branchId),
   });
 }
 
-export function useTenantPaymentsQuery(slug: string | null, enabled = true) {
+export function useTenantPaymentsQuery(slug: string | null, branchId?: string | null, enabled = true) {
   const isApi = resolveDomainSource("owner") === "api";
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "payments"),
-    queryFn: ({ signal }) => getPayments(slug!, undefined, signal),
-    enabled: isApi && enabled && !!slug,
+    queryKey: queryKeys.tenant.domain(slug ?? "", "payments", branchId ?? ""),
+    queryFn: ({ signal }) => getPayments(slug!, { BranchId: branchId! }, signal),
+    enabled: isApi && enabled && !!slug && Boolean(branchId),
   });
 }
 
@@ -232,12 +261,19 @@ export function useTenantCafeProfileQuery(slug: string | null, enabled = true) {
   });
 }
 
-export function useTenantInsightsQuery(slug: string | null, enabled = true) {
+export function useTenantInsightsQuery(
+  slug: string | null,
+  query?: { from?: string; to?: string; branchId?: string },
+  enabled = true,
+) {
   const isApi = resolveDomainSource("owner") === "api";
+  const from = query?.from;
+  const to = query?.to;
+  const branchId = query?.branchId;
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "insights"),
-    queryFn: ({ signal }) => getInsights(slug!, undefined, signal),
-    enabled: isApi && enabled && !!slug,
+    queryKey: queryKeys.tenant.domain(slug ?? "", "insights", from ?? "", to ?? "", branchId ?? "all"),
+    queryFn: ({ signal }) => getInsights(slug!, { from, to, ...(branchId ? { branchId } : {}) }, signal),
+    enabled: isApi && enabled && !!slug && Boolean(from) && Boolean(to),
   });
 }
 
