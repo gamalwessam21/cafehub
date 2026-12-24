@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Lock } from "lucide-react";
+import { Lock, Loader2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { useI18n } from "@/i18n";
 import { useSession } from "@/state/demo/hooks";
@@ -10,6 +10,7 @@ import { ROLE_META, roleHome } from "@/features/demo/components/DemoSwitcher";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { hasActiveSession } from "@/backend/auth/auth-session";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { isOwnerPortalUser } from "@/backend/tenant/branch-context";
 import { useTenantMeQuery } from "@/backend/query/use-api-queries";
 
 /** Prevents a role from seeing another role's private workspace. */
@@ -19,6 +20,7 @@ export function RoleGate({ allow, children }: { allow: Role[]; children: ReactNo
   const navigate = useNavigate();
   const isApiAuth = resolveDomainSource("auth") === "api";
   const needsAdmin = allow.includes("super_admin") && allow.length === 1;
+  const wantsOwnerOnly = allow.includes("owner") && !allow.includes("captain") && !allow.includes("barista");
   const slug = getActiveTenantSlug();
   const hasTenantSession = isApiAuth && !needsAdmin && hasActiveSession("tenant", slug ?? undefined);
   const meQ = useTenantMeQuery(slug, hasTenantSession);
@@ -27,13 +29,19 @@ export function RoleGate({ allow, children }: { allow: Role[]; children: ReactNo
     const authenticated = needsAdmin ? hasActiveSession("admin") : hasTenantSession;
 
     if (authenticated) {
-      if (!needsAdmin && meQ.data) {
-        const roles = (meQ.data.roles ?? []).map((r) => r.toLowerCase());
-        const userKind = (meQ.data.userKind ?? "").toLowerCase();
-        const isOwnerUser =
-          userKind === "owner" || roles.some((r) => r.includes("owner") || r.includes("admin"));
-        const wantsOwnerOnly = allow.includes("owner") && !allow.includes("captain") && !allow.includes("barista");
-        if (wantsOwnerOnly && !isOwnerUser) {
+      if (!needsAdmin && wantsOwnerOnly) {
+        // Wait for /me before mounting Owner routes so Staff never trigger 403 dashboard calls.
+        if (meQ.isLoading) {
+          return (
+            <div className="flex min-h-screen items-center justify-center bg-hero px-4">
+              <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-6 py-4 text-sm font-medium text-muted-foreground shadow-card">
+                <Loader2 className="size-4 animate-spin text-secondary" />
+                {t("Verifying workspace access…", "جارٍ التحقق من صلاحية الوصول…")}
+              </div>
+            </div>
+          );
+        }
+        if (meQ.data && !isOwnerPortalUser(meQ.data)) {
           return (
             <div className="flex min-h-screen items-center justify-center bg-hero px-4">
               <div className="surface-card w-full max-w-md p-8 text-center">

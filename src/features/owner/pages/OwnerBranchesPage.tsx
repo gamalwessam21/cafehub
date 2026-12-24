@@ -19,7 +19,8 @@ import { uid } from "@/state/demo/util";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantBranchesQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { useCreateBranchMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -28,7 +29,9 @@ export function OwnerBranchesPage() {
   const { data, cafe, branches } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
-  const branchesQuery = useTenantBranchesQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQuery = useTenantBranchesQuery(slug, isApi && canReadBranches);
   const createBranchMut = useCreateBranchMutation(slug ?? "");
   const [edit, setEdit] = useState<{ b: Branch; isNew: boolean } | null>(null);
   const [apiNewOpen, setApiNewOpen] = useState(false);
@@ -36,6 +39,16 @@ export function OwnerBranchesPage() {
   const today = rangeFor("today");
 
   if (isApi) {
+    if (meQ.data && !canReadBranches) {
+      return (
+        <>
+          <PageHeader title={t("Branches", "الفروع")} description={t("Live branches from CafeHub backend.", "الفروع المباشرة من خادم CafeHub.")} />
+          <div className="surface-card p-8 text-center text-sm text-muted-foreground">
+            {t("Your role does not include permission to manage all branches.", "دورك الحالي لا يتضمن صلاحية إدارة جميع الفروع.")}
+          </div>
+        </>
+      );
+    }
     const errMsg = !slug
       ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
       : branchesQuery.error instanceof ApiError

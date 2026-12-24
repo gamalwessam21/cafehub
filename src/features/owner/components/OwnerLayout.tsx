@@ -11,9 +11,9 @@ import { useI18n } from "@/i18n";
 import { inventoryAlerts } from "@/state/demo/selectors";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug, setActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { logoutTenant } from "@/backend/auth/auth-session";
-import { useTenantBranchesQuery, useTenantCafeProfileQuery, useTenantOrdersMultiBranchQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { useTenantBranchesQuery, useTenantCafeProfileQuery, useTenantMeQuery, useTenantOrdersMultiBranchQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 
 export function OwnerLayout() {
   const { t, L } = useI18n();
@@ -22,16 +22,22 @@ export function OwnerLayout() {
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const profileQ = useTenantCafeProfileQuery(slug, isApi);
-  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const me = meQ.data;
+  const canReadBranches = hasTenantPermission(me, "branches.read");
+  const canReadProfile = hasTenantPermission(me, "cafe-profile.manage");
+  const canManageSubscription = hasTenantPermission(me, "subscription.manage");
+  const profileQ = useTenantCafeProfileQuery(slug, isApi && canReadProfile);
+  const branchesQ = useTenantBranchesQuery(slug, isApi && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const assignedBranchId = me?.branchId ?? null;
   const selectedBranchId = useMemo(
-    () => resolveOptionalBranchId(branchFilter, branches),
-    [branchFilter, branches],
+    () => assignedBranchId ?? resolveOptionalBranchId(branchFilter, branches),
+    [assignedBranchId, branchFilter, branches],
   );
   const allBranchIds = useMemo(() => branches.map((b) => b.id).filter(Boolean), [branches]);
-  const singleOrdersQ = useTenantOrdersQuery(slug, { BranchId: selectedBranchId }, isApi && Boolean(selectedBranchId));
-  const multiOrdersQ = useTenantOrdersMultiBranchQuery(slug, allBranchIds, undefined, isApi && !selectedBranchId && allBranchIds.length > 0);
+  const singleOrdersQ = useTenantOrdersQuery(slug, { BranchId: selectedBranchId ?? undefined }, isApi && Boolean(selectedBranchId));
+  const multiOrdersQ = useTenantOrdersMultiBranchQuery(slug, allBranchIds, undefined, isApi && !selectedBranchId && canReadBranches && allBranchIds.length > 0);
   const apiOrderItems = selectedBranchId ? (singleOrdersQ.data?.items ?? []) : (multiOrdersQ.data?.items ?? []);
 
   const pending = isApi
@@ -78,18 +84,18 @@ export function OwnerLayout() {
           { label: t("Menu & venue", "القائمة والمكان"), items: [
             { to: "/owner/menu", label: t("Menu", "القائمة"), icon: BookOpen },
             { to: "/owner/tables", label: t("Tables & QR", "الطاولات والأكواد"), icon: QrCode },
-            { to: "/owner/branches", label: t("Branches", "الفروع"), icon: Building },
+            ...(!isApi || canReadBranches ? [{ to: "/owner/branches", label: t("Branches", "الفروع"), icon: Building }] : []),
             { to: "/owner/wifi", label: t("WiFi", "الواي فاي"), icon: Wifi },
           ] },
           { label: t("Insights", "الرؤى"), items: [
             { to: "/owner/reports", label: t("Reports", "التقارير"), icon: BarChart3 },
             { to: "/owner/insights", label: t("AI insights", "رؤى ذكية"), icon: Sparkles },
           ] },
-          { label: t("Account", "الحساب"), items: [
-            { to: "/owner/profile", label: t("Café profile", "ملف المقهى"), icon: Store },
-            { to: "/owner/settings", label: t("Settings", "الإعدادات"), icon: Settings },
-            { to: "/owner/subscription", label: t("Subscription", "الاشتراك"), icon: CreditCard },
-          ] },
+          ...(!isApi || canReadProfile || canManageSubscription ? [{ label: t("Account", "الحساب"), items: [
+            ...(!isApi || canReadProfile ? [{ to: "/owner/profile", label: t("Café profile", "ملف المقهى"), icon: Store }] : []),
+            ...(!isApi || canReadProfile ? [{ to: "/owner/settings", label: t("Settings", "الإعدادات"), icon: Settings }] : []),
+            ...(!isApi || canManageSubscription ? [{ to: "/owner/subscription", label: t("Subscription", "الاشتراك"), icon: CreditCard }] : []),
+          ] }] : []),
         ]}
       >
         {!isApi && data.platform.maintenanceBanner && <p className="mb-4 flex items-center gap-2 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning"><AlertTriangle className="size-4" />{t("Scheduled platform maintenance tonight 02:00–03:00 (demo notice).", "صيانة مجدولة للمنصة الليلة 2:00–3:00 (تنبيه تجريبي).")}</p>}

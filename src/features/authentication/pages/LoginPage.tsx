@@ -15,6 +15,7 @@ import { loginAdmin, loginTenant } from "@/backend/auth/auth-session";
 import { getMe } from "@/backend/modules/tenant-auth.service";
 import { ApiError } from "@/backend/errors/api-error";
 import { isValidTenantSlug } from "@/backend/tenant/tenant-context";
+import { isOwnerPortalUser } from "@/backend/tenant/branch-context";
 
 export const ADMIN_EMAIL = "admin@cafehub.app";
 
@@ -94,10 +95,13 @@ export function LoginPage({ initialEmail = "" }: { initialEmail?: string }) {
       }
       await loginTenant(cleanSlug, { email: cleanEmail, password });
       const me = await getMe(cleanSlug);
-      const roles = (me as { roles?: string[] }).roles ?? [];
-      const isBarista = roles.some((r) => /barista|kitchen/i.test(r)) && !roles.some((r) => /owner|admin/i.test(r));
-      const isStaff = !roles.some((r) => /owner|admin/i.test(r));
-      navigate({ to: isBarista ? "/staff/kitchen" : isStaff ? "/staff" : "/owner" });
+      if (isOwnerPortalUser(me)) {
+        navigate({ to: "/owner" });
+        return;
+      }
+      const roles = (me.roles ?? []).map((r) => r.toLowerCase());
+      const isBarista = roles.some((r) => /barista|kitchen/i.test(r));
+      navigate({ to: isBarista ? "/staff/kitchen" : "/staff" });
     } catch (error) {
       if (error instanceof ApiError) {
         setErr({ form: error.toUserMessage(lang) });

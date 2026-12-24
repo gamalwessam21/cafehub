@@ -14,7 +14,7 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { useTenantBillsQuery, useTenantBranchesQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { useRecordCashPaymentMutation } from "@/backend/query/use-api-mutations";
 import { Button } from "@/shared/components/ui/button";
@@ -27,14 +27,16 @@ export function StaffBillsPage() {
   const isApi = resolveDomainSource("staff") === "api";
   const slug = getActiveTenantSlug();
   const meQ = useTenantMeQuery(slug, isApi);
-  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const meBranchId = meQ.data?.branchId ?? null;
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canViewBills = hasTenantPermission(meQ.data, "bills.view");
+  const branchesQ = useTenantBranchesQuery(slug, isApi && !meBranchId && canReadBranches);
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
   const apiBranchId = useMemo(
     () => meBranchId || resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []),
     [meBranchId, branchFilter, branchesQ.data?.items],
   );
-  const billsQuery = useTenantBillsQuery(slug, apiBranchId, isApi);
+  const billsQuery = useTenantBillsQuery(slug, apiBranchId, isApi && canViewBills);
   const cashMut = useRecordCashPaymentMutation(slug ?? "");
   const [q, setQ] = useState("");
   const [show, setShow] = useState<"open" | "paid">("open");
@@ -42,6 +44,18 @@ export function StaffBillsPage() {
   const [tok, setTok] = useState("");
 
   if (isApi) {
+    if (meQ.data && !canViewBills) {
+      return (
+        <>
+          <PageHeader title={t("Bills & payments", "الفواتير والمدفوعات")} description={t("Live bills from CafeHub backend.", "الفواتير المباشرة من خادم CafeHub.")} />
+          <EmptyState
+            icon={Receipt}
+            title={t("Access restricted", "الوصول مقيد")}
+            description={t("Your role does not include permission to view bills.", "دورك الحالي لا يتضمن صلاحية عرض الفواتير.")}
+          />
+        </>
+      );
+    }
     const errMsg = !slug
       ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
       : branchesQ.error instanceof ApiError

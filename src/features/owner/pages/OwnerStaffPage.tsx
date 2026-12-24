@@ -26,7 +26,8 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantBranchesQuery, useTenantStaffQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantStaffQuery } from "@/backend/query/use-api-queries";
 import { useCreateStaffMutation, useDeactivateStaffMutation, useReactivateStaffMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -36,7 +37,9 @@ export function OwnerStaffPage() {
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
   const staffQuery = useTenantStaffQuery(slug, isApi);
-  const branchesQuery = useTenantBranchesQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQuery = useTenantBranchesQuery(slug, isApi && !meQ.data?.branchId && canReadBranches);
   const createStaffMut = useCreateStaffMutation(slug ?? "");
   const deactivateMut = useDeactivateStaffMutation(slug ?? "");
   const reactivateMut = useReactivateStaffMutation(slug ?? "");

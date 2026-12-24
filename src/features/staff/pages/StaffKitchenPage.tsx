@@ -15,7 +15,7 @@ import { ChefHat } from "lucide-react";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { useTenantBranchesQuery, useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
@@ -39,8 +39,9 @@ function ApiStaffKitchen() {
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
-  const branchesQ = useTenantBranchesQuery(slug, true);
-  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const meBranchId = meQ.data?.branchId ?? null;
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, !meBranchId && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => meBranchId || resolveRequiredBranchId(branchFilter, branches),

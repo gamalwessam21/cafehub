@@ -17,8 +17,8 @@ import { branchPerformance, hourlyTrend, inventoryAlerts, ordersIn, productPerfo
 import { Banknote, ClipboardList, Coins, Receipt, XCircle } from "lucide-react";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantDashboardLeakageQuery, useTenantDashboardQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantDashboardLeakageQuery, useTenantDashboardQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerReportsPage() {
@@ -33,11 +33,13 @@ function ApiOwnerReports() {
   const { key, setKey, range, custom, setCustom } = useRange("30d", "owner-reports-range");
   const apiRange = useMemo(() => toApiDateRange(range), [range]);
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meQ = useTenantMeQuery(slug, true);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
-    () => resolveOptionalBranchId(branchFilter, branches),
-    [branchFilter, branches],
+    () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branches),
+    [meQ.data?.branchId, branchFilter, branches],
   );
   const dashQ = useTenantDashboardQuery(slug, { ...apiRange, branchId: apiBranchId }, true);
   const leakageQ = useTenantDashboardLeakageQuery(slug, { ...apiRange, branchId: apiBranchId }, true);

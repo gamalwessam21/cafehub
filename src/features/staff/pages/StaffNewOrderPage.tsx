@@ -21,7 +21,7 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import {
   useTenantBranchesQuery,
   useTenantMeQuery,
@@ -29,6 +29,7 @@ import {
   useTenantTablesQuery,
 } from "@/backend/query/use-api-queries";
 import { useCreateAssistedOrderMutation } from "@/backend/query/use-api-mutations";
+import { getMenuProductsById } from "@/backend/modules/menu.service";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function StaffNewOrderPage() {
@@ -43,8 +44,9 @@ function ApiStaffNewOrder() {
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
-  const branchesQ = useTenantBranchesQuery(slug, true);
-  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const meBranchId = meQ.data?.branchId ?? null;
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, !meBranchId && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => meBranchId || resolveRequiredBranchId(branchFilter, branches) || null,
@@ -57,7 +59,8 @@ function ApiStaffNewOrder() {
   const [tableId, setTableId] = useState("");
   const [guestName, setGuestName] = useState("");
   const [search, setSearch] = useState("");
-  const [cart, setCart] = useState<{ productId: string; name: string; price: number; qty: number }[]>([]);
+  const [loadingProductId, setLoadingProductId] = useState<string | null>(null);
+  const [cart, setCart] = useState<{ productId: string; sizeId: string; name: string; price: number; qty: number }[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const tables = tablesQ.data?.items ?? [];
@@ -96,11 +99,12 @@ function ApiStaffNewOrder() {
         expectedTotal: total,
         lines: cart.map((item) => ({
           productId: item.productId,
-          sizeId: null,
-          quantity: item.qty,
+          sizeId: item.sizeId,
           addonIds: [],
-          note: null,
-        })) as never,
+          quantity: item.qty,
+          expectedUnitPrice: item.price,
+          expectedAddonPrices: [],
+        })),
       },
       {
         onSuccess: (res) => {
@@ -145,16 +149,46 @@ function ApiStaffNewOrder() {
                 <li key={p.id}>
                   <button
                     type="button"
-                    onClick={() =>
-                      setCart((prev) => {
-                        const existing = prev.find((x) => x.productId === p.id);
-                        if (existing) {
-                          return prev.map((x) => (x.productId === p.id ? { ...x, qty: Math.min(20, x.qty + 1) } : x));
+                    disabled={loadingProductId === p.id}
+                    onClick={async () => {
+                      if (!slug) return;
+                      const existing = cart.find((x) => x.productId === p.id);
+                      if (existing) {
+                        setCart((prev) =>
+                          prev.map((x) => (x.productId === p.id ? { ...x, qty: Math.min(20, x.qty + 1) } : x)),
+                        );
+                        return;
+                      }
+                      setLoadingProductId(p.id);
+                      try {
+                        const detail = await getMenuProductsById(slug, p.id);
+                        const defaultSize = detail.sizes?.find((s) => s.isDefault) ?? detail.sizes?.[0];
+                        if (!defaultSize) {
+                          toast.error(t("This product has no selectable size.", "هذا الصنف لا يحتوي على حجم متاح."));
+                          return;
                         }
-                        return [...prev, { productId: p.id, name: p.name, price, qty: 1 }];
-                      })
-                    }
-                    className="hover-lift surface-card w-full p-3 text-start"
+                        const unitPrice = Number(defaultSize.price);
+                        setCart((prev) => [
+                          ...prev,
+                          {
+                            productId: p.id,
+                            sizeId: defaultSize.id,
+                            name: `${p.name} (${defaultSize.name})`,
+                            price: unitPrice,
+                            qty: 1,
+                          },
+                        ]);
+                      } catch (err) {
+                        toast.error(
+                          err instanceof ApiError
+                            ? err.toUserMessage(lang)
+                            : t("Could not load product size.", "تعذر تحميل حجم الصنف."),
+                        );
+                      } finally {
+                        setLoadingProductId(null);
+                      }
+                    }}
+                    className="hover-lift surface-card w-full p-3 text-start disabled:opacity-60"
                   >
                     <p className="line-clamp-1 text-sm font-semibold">{p.name}</p>
                     <p className="num text-sm font-bold text-secondary">{money(price)}</p>

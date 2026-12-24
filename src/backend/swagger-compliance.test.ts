@@ -2,10 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearTokenSession, setTokenSession } from "./auth/token-storage";
 import {
   formatApiDate,
+  hasTenantPermission,
+  isOwnerPortalUser,
   resolveOptionalBranchId,
   resolveRequiredBranchId,
   toApiDateRange,
 } from "./tenant/branch-context";
+import { ApiError } from "./errors/api-error";
+import { shouldRetryQuery } from "../router";
 import { postOnboardingRequestsByIdPayments } from "./modules/onboarding.service";
 import { getDashboard, getDashboardLeakage, getInsights } from "./modules/tenant-profile.service";
 import { getBills, getPayments, postBillsByBillIdPaymentsCash, postOrdersAssisted } from "./modules/orders.service";
@@ -203,5 +207,39 @@ describe("Swagger 3.1.1 compliance & data mapping", () => {
     for (const entry of recorded) {
       expect(entry.key, `Missing Idempotency-Key on ${entry.url}`).toBeTruthy();
     }
+  });
+
+  it("enforces exact role and permission checks for Owner, Manager, and Staff", () => {
+    expect(isOwnerPortalUser({ userKind: "Owner", roles: ["Owner"] })).toBe(true);
+    expect(isOwnerPortalUser({ userKind: "Staff", roles: ["Manager"] })).toBe(true);
+    expect(isOwnerPortalUser({ userKind: "Staff", roles: ["Captain"] })).toBe(false);
+    expect(isOwnerPortalUser({ userKind: "Staff", roles: ["Cashier"] })).toBe(false);
+    expect(isOwnerPortalUser({ userKind: "Staff", roles: ["Barista"] })).toBe(false);
+    expect(isOwnerPortalUser({ userKind: "Staff", roles: ["Head of Barista"] })).toBe(false);
+
+    const manager = {
+      userKind: "Staff",
+      roles: ["Manager"],
+      effectivePermissions: ["orders.view", "insights.view", "bills.view"],
+    };
+    expect(hasTenantPermission(manager, "insights.view")).toBe(true);
+    expect(hasTenantPermission(manager, "branches.read")).toBe(false);
+    expect(hasTenantPermission(manager, "subscription.manage")).toBe(false);
+
+    const qamarBarista = {
+      userKind: "Staff",
+      roles: ["Barista"],
+      effectivePermissions: ["orders.decide", "orders.misses.view", "orders.view", "stations.manage"],
+    };
+    expect(hasTenantPermission(qamarBarista, "attendance.view")).toBe(false);
+    expect(hasTenantPermission(qamarBarista, "bills.view")).toBe(false);
+  });
+
+  it("does not retry client-side 4xx ApiErrors in TanStack Query", () => {
+    expect(shouldRetryQuery(0, new ApiError({ code: "NOT_FOUND", message: "missing", status: 404 }))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError({ code: "FORBIDDEN", message: "denied", status: 403 }))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError({ code: "VALIDATION_ERROR", message: "invalid", status: 400 }))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError({ code: "SERVER_ERROR", message: "boom", status: 500 }))).toBe(true);
+    expect(shouldRetryQuery(2, new ApiError({ code: "SERVER_ERROR", message: "boom", status: 500 }))).toBe(false);
   });
 });

@@ -13,7 +13,8 @@ import { DEFAULT_CAFE_SETTINGS } from "@/state/demo/config";
 import type { CafeSettings } from "@/state/demo/types";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantBranchesQuery, useTenantCafeProfileQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantCafeProfileQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -26,8 +27,11 @@ export function OwnerSettingsPage() {
 function ApiOwnerSettings() {
   const { t, lang } = useI18n();
   const slug = getActiveTenantSlug();
-  const profileQ = useTenantCafeProfileQuery(slug, true);
-  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meQ = useTenantMeQuery(slug, true);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canReadProfile = hasTenantPermission(meQ.data, "cafe-profile.manage");
+  const profileQ = useTenantCafeProfileQuery(slug, canReadProfile);
+  const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
   const errMsg = !slug
     ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
     : profileQ.error instanceof ApiError

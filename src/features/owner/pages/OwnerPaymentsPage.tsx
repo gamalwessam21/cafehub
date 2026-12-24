@@ -26,8 +26,8 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { BranchFilter } from "../components/BranchFilter";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantPaymentsQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantPaymentsQuery } from "@/backend/query/use-api-queries";
 import { useConfirmPaymentMutation, useRejectPaymentMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -37,10 +37,12 @@ export function OwnerPaymentsPage() {
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, isApi && !meQ.data?.branchId && canReadBranches);
   const apiBranchId = useMemo(
-    () => resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []),
-    [branchFilter, branchesQ.data?.items],
+    () => meQ.data?.branchId ?? resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []),
+    [meQ.data?.branchId, branchFilter, branchesQ.data?.items],
   );
   const paymentsQuery = useTenantPaymentsQuery(slug, apiBranchId, isApi);
   const confirmMut = useConfirmPaymentMutation(slug ?? "");

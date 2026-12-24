@@ -14,8 +14,8 @@ import { computeInsights } from "@/state/demo/selectors";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantInsightsQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantInsightsQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerInsightsPage() {
@@ -30,10 +30,12 @@ function ApiOwnerInsights() {
   const { key, setKey, range, custom, setCustom } = useRange("7d", "owner-insights-range");
   const apiRange = useMemo(() => toApiDateRange(range), [range]);
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meQ = useTenantMeQuery(slug, true);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
   const apiBranchId = useMemo(
-    () => resolveOptionalBranchId(branchFilter, branchesQ.data?.items ?? []),
-    [branchFilter, branchesQ.data?.items],
+    () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branchesQ.data?.items ?? []),
+    [meQ.data?.branchId, branchFilter, branchesQ.data?.items],
   );
   const insightsQ = useTenantInsightsQuery(slug, { ...apiRange, branchId: apiBranchId }, true);
 

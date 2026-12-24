@@ -110,3 +110,31 @@ export function resolveRequiredBranchId(
   }
   return branches.find((b) => Boolean(b.id))?.id ?? undefined;
 }
+
+/**
+ * Checks whether a `/me` identity holds a specific backend permission code.
+ * Owners hold full access if `effectivePermissions` is omitted; otherwise checks the exact list.
+ */
+export function hasTenantPermission(
+  me: { userKind?: string | null; roles?: readonly string[] | null; effectivePermissions?: readonly string[] | null } | null | undefined,
+  permission: string,
+): boolean {
+  if (!me) return false;
+  if (Array.isArray(me.effectivePermissions)) {
+    return me.effectivePermissions.includes(permission);
+  }
+  const kind = (me.userKind ?? "").toLowerCase();
+  const roles = (me.roles ?? []).map((r) => r.toLowerCase());
+  return kind === "owner" || roles.some((r) => r.includes("owner") || r.includes("admin"));
+}
+
+/** Returns true if the tenant identity is allowed into the Owner/Manager portal. */
+export function isOwnerPortalUser(
+  me: { userKind?: string | null; roles?: readonly string[] | null } | null | undefined,
+): boolean {
+  if (!me) return false;
+  const kind = (me.userKind ?? "").toLowerCase();
+  if (kind === "owner") return true;
+  const roles = (me.roles ?? []).map((r) => r.toLowerCase());
+  return roles.some((r) => r === "owner" || r.includes("owner") || r === "admin" || r === "manager");
+}

@@ -6,8 +6,8 @@ import { useSession } from "@/state/demo/hooks";
 import { useOwnerScope } from "../hooks/scope";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantBranchesQuery } from "@/backend/query/use-api-queries";
-import { useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 
 export function BranchFilter({ className }: { className?: string }) {
   const { t, L } = useI18n();
@@ -15,8 +15,14 @@ export function BranchFilter({ className }: { className?: string }) {
   const slug = getActiveTenantSlug();
   const session = useSession();
   const { branches } = useOwnerScope();
-  const apiBranchesQ = useTenantBranchesQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const apiBranchesQ = useTenantBranchesQuery(slug, isApi && canReadBranches);
   const [apiBranchFilter, setApiBranchFilter] = useSelectedBranchFilter(slug);
+
+  if (isApi && meQ.data && !canReadBranches) {
+    return null;
+  }
 
   const apiBranches = apiBranchesQ.data?.items ?? [];
   const value = isApi ? apiBranchFilter : session.ownerBranchFilter;

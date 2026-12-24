@@ -13,8 +13,8 @@ import { useOwnerScope } from "../hooks/scope";
 import { useI18n } from "@/i18n";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantOrdersMultiBranchQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantOrdersMultiBranchQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 import { useAcceptOrderMutation, useRejectOrderMutation } from "@/backend/query/use-api-mutations";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
@@ -41,16 +41,18 @@ function ApiOwnerOrders() {
   const { t, lang, money, relative } = useI18n();
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meQ = useTenantMeQuery(slug, true);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
-    () => resolveOptionalBranchId(branchFilter, branches),
-    [branchFilter, branches],
+    () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branches),
+    [meQ.data?.branchId, branchFilter, branches],
   );
   const allBranchIds = useMemo(() => branches.map((b) => b.id).filter(Boolean), [branches]);
   const isMulti = !apiBranchId;
-  const singleQ = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, Boolean(apiBranchId));
-  const multiQ = useTenantOrdersMultiBranchQuery(slug, allBranchIds, undefined, isMulti && allBranchIds.length > 0);
+  const singleQ = useTenantOrdersQuery(slug, { BranchId: apiBranchId ?? undefined }, Boolean(apiBranchId));
+  const multiQ = useTenantOrdersMultiBranchQuery(slug, allBranchIds, undefined, isMulti && canReadBranches && allBranchIds.length > 0);
   const acceptMut = useAcceptOrderMutation(slug ?? "");
   const rejectMut = useRejectOrderMutation(slug ?? "");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -60,7 +62,7 @@ function ApiOwnerOrders() {
   const rawItems = isMulti ? (multiQ.data?.items ?? []) : (singleQ.data?.items ?? []);
   const items = rawItems.map(adaptApiOrderFeedItem);
   const failedBranches = isMulti ? (multiQ.data?.failedBranchIds ?? []) : [];
-  const noBranchYet = !branchesQ.isLoading && !branchesQ.isError && branches.length === 0;
+  const noBranchYet = !branchesQ.isLoading && !branchesQ.isError && !apiBranchId && branches.length === 0;
   const errMsg = !slug
     ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
     : branchesQ.error instanceof ApiError

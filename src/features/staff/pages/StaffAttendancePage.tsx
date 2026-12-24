@@ -16,7 +16,7 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { useTenantAttendanceQuery, useTenantBranchesQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { useAttendanceScanMutation } from "@/backend/query/use-api-mutations";
 import { ApiError } from "@/backend/errors/api-error";
@@ -32,16 +32,29 @@ function ApiStaffAttendance({ initialBranchId, initialToken }: { initialBranchId
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
-  const branchesQ = useTenantBranchesQuery(slug, true);
-  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const meBranchId = meQ.data?.branchId ?? null;
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canViewAttendance = hasTenantPermission(meQ.data, "attendance.view");
+  const branchesQ = useTenantBranchesQuery(slug, !initialBranchId && !meBranchId && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => initialBranchId || meBranchId || resolveRequiredBranchId(branchFilter, branches),
     [initialBranchId, meBranchId, branchFilter, branches],
   );
-  const attQ = useTenantAttendanceQuery(slug, apiBranchId, Boolean(apiBranchId));
+  const attQ = useTenantAttendanceQuery(slug, apiBranchId, Boolean(apiBranchId) && canViewAttendance);
   const scanMut = useAttendanceScanMutation(slug ?? "");
   const [code, setCode] = useState(initialToken ?? "");
+
+  if (meQ.data && !canViewAttendance) {
+    return (
+      <>
+        <PageHeader title={t("Attendance", "الحضور")} description={t("Live attendance history from CafeHub backend.", "سجل الحضور المباشر من خادم CafeHub.")} />
+        <div className="surface-card p-8 text-center text-sm text-muted-foreground">
+          {t("Your role does not include permission to view attendance history.", "دورك الحالي لا يتضمن صلاحية عرض سجل الحضور.")}
+        </div>
+      </>
+    );
+  }
 
   const errMsg = !slug
     ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")

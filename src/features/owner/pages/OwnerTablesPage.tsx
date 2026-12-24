@@ -23,7 +23,8 @@ import { randomCode } from "@/state/demo/util";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantBranchesQuery, useTenantTablesQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantTablesQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerTablesPage() {
@@ -31,9 +32,13 @@ export function OwnerTablesPage() {
   const { data, cafe, branches, branchId } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
-  const branchesQ = useTenantBranchesQuery(slug, isApi);
-  const firstBranchId = branchesQ.data?.items?.[0]?.id ?? null;
-  const tablesQ = useTenantTablesQuery(slug, firstBranchId, isApi && !!firstBranchId);
+  const [branchFilter] = useSelectedBranchFilter(slug);
+  const meQ = useTenantMeQuery(slug, isApi);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, isApi && !meQ.data?.branchId && canReadBranches);
+  const activeBranchId =
+    meQ.data?.branchId ?? resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []) ?? null;
+  const tablesQ = useTenantTablesQuery(slug, activeBranchId, isApi && !!activeBranchId);
 
   if (isApi) {
     const anyErr = branchesQ.error ?? tablesQ.error;

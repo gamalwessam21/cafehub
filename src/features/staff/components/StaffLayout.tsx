@@ -13,7 +13,7 @@ import { demo } from "@/state/demo/store";
 import { ymd } from "@/state/demo/util";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug, setActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { logoutTenant } from "@/backend/auth/auth-session";
 import { useTenantBranchesQuery, useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 
@@ -32,8 +32,11 @@ export function StaffLayout() {
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, isApi);
-  const branchesQ = useTenantBranchesQuery(slug, isApi);
-  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const meBranchId = meQ.data?.branchId ?? null;
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canViewBills = hasTenantPermission(meQ.data, "bills.view");
+  const canViewAttendance = hasTenantPermission(meQ.data, "attendance.view");
+  const branchesQ = useTenantBranchesQuery(slug, isApi && !meBranchId && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => meBranchId || resolveRequiredBranchId(branchFilter, branches),
@@ -49,7 +52,7 @@ export function StaffLayout() {
     : data.orders.filter((o) => o.branchId === branch.id && (o.status === "accepted" || o.status === "preparing")).length;
   const onShift = !isApi && staff && data.attendance.some((a) => a.staffId === staff.id && a.date === ymd(Date.now()) && !a.checkOut);
 
-  const apiRoles = (meQ.data as { roles?: string[] } | undefined)?.roles ?? [];
+  const apiRoles = meQ.data?.roles ?? [];
   const captain = isApi
     ? !apiRoles.some((r) => /barista|kitchen/i.test(r)) || apiRoles.some((r) => /captain|cashier|manager|owner/i.test(r))
     : session.role === "captain";
@@ -58,13 +61,13 @@ export function StaffLayout() {
     ? [
         { to: "/staff", label: t("Orders", "الطلبات"), icon: ClipboardList, exact: true, badge: pending },
         { to: "/staff/new-order", label: t("New order", "طلب جديد"), icon: PlusCircle },
-        { to: "/staff/bills", label: t("Bills", "الفواتير"), icon: Receipt },
+        ...(!isApi || !meQ.data || canViewBills ? [{ to: "/staff/bills", label: t("Bills", "الفواتير"), icon: Receipt }] : []),
         { to: "/staff/kitchen", label: t("Stations", "المحطات"), icon: ChefHat, badge: active },
-        { to: "/staff/attendance", label: t("Attendance", "الحضور"), icon: Clock },
+        ...(!isApi || !meQ.data || canViewAttendance ? [{ to: "/staff/attendance", label: t("Attendance", "الحضور"), icon: Clock }] : []),
       ]
     : [
         { to: "/staff/kitchen", label: t("Tickets", "التذاكر"), icon: ChefHat, badge: active },
-        { to: "/staff/attendance", label: t("Attendance", "الحضور"), icon: Clock },
+        ...(!isApi || !meQ.data || canViewAttendance ? [{ to: "/staff/attendance", label: t("Attendance", "الحضور"), icon: Clock }] : []),
       ];
   const myBranches = data.branches.filter((b) => b.cafeId === cafe.id && (!staff || staff.branchIds.includes(b.id)));
 
