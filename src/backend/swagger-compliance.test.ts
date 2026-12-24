@@ -8,7 +8,16 @@ import {
 } from "./tenant/branch-context";
 import { postOnboardingRequestsByIdPayments } from "./modules/onboarding.service";
 import { getDashboard, getDashboardLeakage, getInsights } from "./modules/tenant-profile.service";
-import { getBills, getPayments } from "./modules/orders.service";
+import { getBills, getPayments, postBillsByBillIdPaymentsCash, postOrdersAssisted } from "./modules/orders.service";
+import { postBranchesByBranchIdInventoryMovements } from "./modules/branches.service";
+import { postInventoryBranchesByBranchIdBatches } from "./modules/inventory.service";
+import { postMenuImportsByIdApply } from "./modules/menu.service";
+import {
+  postGuestBillsByBillReferencePaymentProofs,
+  postGuestBillsByBillReferenceRefundRequests,
+  postGuestOrders,
+  postGuestWifiByCodeOrders,
+} from "./modules/guest.service";
 import { adaptApiOrderFeedItem } from "./adapters/domain-adapters";
 
 const FUTURE = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -163,5 +172,36 @@ describe("Swagger 3.1.1 compliance & data mapping", () => {
       quantity: 2,
       addonNames: ["Oat Milk"],
     });
+  });
+
+  it("sends required Idempotency-Key header on all 9 live tenant/guest mutation endpoints", async () => {
+    setTokenSession("tenant", {
+      accessToken: "tok-owner",
+      accessTokenExpiresAt: FUTURE,
+      refreshToken: "refresh-tok",
+      refreshTokenExpiresAt: FUTURE,
+      tenantSlug: "roast",
+    });
+    const recorded: { url: string; key: string | null }[] = [];
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = init?.headers as Headers;
+      recorded.push({ url, key: headers.get("Idempotency-Key") });
+      return jsonResponse({});
+    }) as unknown as typeof fetch;
+
+    await postBillsByBillIdPaymentsCash("roast", "bill-1", { amount: 50, orderId: null });
+    await postOrdersAssisted("roast", {} as never);
+    await postBranchesByBranchIdInventoryMovements("roast", "br-1", {} as never);
+    await postInventoryBranchesByBranchIdBatches("roast", "br-1", {} as never);
+    await postMenuImportsByIdApply("roast", "imp-1");
+    await postGuestOrders("roast", {} as never);
+    await postGuestWifiByCodeOrders("roast", "qr-1", {} as never);
+    await postGuestBillsByBillReferencePaymentProofs("roast", "ref-1", {});
+    await postGuestBillsByBillReferenceRefundRequests("roast", "ref-1", new FormData());
+
+    expect(recorded).toHaveLength(9);
+    for (const entry of recorded) {
+      expect(entry.key, `Missing Idempotency-Key on ${entry.url}`).toBeTruthy();
+    }
   });
 });

@@ -10,6 +10,7 @@ import { ROLE_META, roleHome } from "@/features/demo/components/DemoSwitcher";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { hasActiveSession } from "@/backend/auth/auth-session";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { useTenantMeQuery } from "@/backend/query/use-api-queries";
 
 /** Prevents a role from seeing another role's private workspace. */
 export function RoleGate({ allow, children }: { allow: Role[]; children: ReactNode }) {
@@ -17,14 +18,47 @@ export function RoleGate({ allow, children }: { allow: Role[]; children: ReactNo
   const { t } = useI18n();
   const navigate = useNavigate();
   const isApiAuth = resolveDomainSource("auth") === "api";
+  const needsAdmin = allow.includes("super_admin") && allow.length === 1;
+  const slug = getActiveTenantSlug();
+  const hasTenantSession = isApiAuth && !needsAdmin && hasActiveSession("tenant", slug ?? undefined);
+  const meQ = useTenantMeQuery(slug, hasTenantSession);
 
   if (isApiAuth) {
-    const needsAdmin = allow.includes("super_admin") && allow.length === 1;
-    const authenticated = needsAdmin
-      ? hasActiveSession("admin")
-      : hasActiveSession("tenant", getActiveTenantSlug() ?? undefined);
+    const authenticated = needsAdmin ? hasActiveSession("admin") : hasTenantSession;
 
-    if (authenticated) return <>{children}</>;
+    if (authenticated) {
+      if (!needsAdmin && meQ.data) {
+        const roles = (meQ.data.roles ?? []).map((r) => r.toLowerCase());
+        const userKind = (meQ.data.userKind ?? "").toLowerCase();
+        const isOwnerUser =
+          userKind === "owner" || roles.some((r) => r.includes("owner") || r.includes("admin"));
+        const wantsOwnerOnly = allow.includes("owner") && !allow.includes("captain") && !allow.includes("barista");
+        if (wantsOwnerOnly && !isOwnerUser) {
+          return (
+            <div className="flex min-h-screen items-center justify-center bg-hero px-4">
+              <div className="surface-card w-full max-w-md p-8 text-center">
+                <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-chip text-secondary">
+                  <Lock className="size-6" />
+                </span>
+                <h1 className="mt-5 text-xl font-bold">{t("Access restricted", "الوصول مقيد")}</h1>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {t(
+                    "Your account does not have Owner permissions for this portal.",
+                    "حسابك لا يملك صلاحيات المالك للوصول إلى هذه البوابة.",
+                  )}
+                </p>
+                <div className="mt-6 flex justify-center">
+                  <Button onClick={() => navigate({ to: "/staff" })}>
+                    {t("Go to Staff workspace", "الانتقال لمساحة الموظفين")}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          );
+        }
+      }
+      return <>{children}</>;
+    }
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-hero px-4">

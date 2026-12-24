@@ -9,8 +9,37 @@ import { Tabs, TabsList, TabsTrigger } from "@/shared/components/ui/tabs";
 import { useI18n } from "@/i18n";
 import { demo } from "@/state/demo/store";
 import { cn } from "@/shared/utils/cn";
+import { resolveDomainSource } from "@/backend/config/data-source.config";
 
 export function OwnerNotificationsPage() {
+  const isApi = resolveDomainSource("owner") === "api";
+  if (isApi) return <ApiOwnerNotifications />;
+  return <DemoOwnerNotifications />;
+}
+
+function ApiOwnerNotifications() {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeader
+        title={t("Notifications", "الإشعارات")}
+        description={t("Tenant notifications center.", "مركز إشعارات المقهى.")}
+      />
+      <Section>
+        <EmptyState
+          icon={Bell}
+          title={t("No live notifications endpoint available", "لا تتوفر خدمة إشعارات مباشرة حاليًا")}
+          description={t(
+            "The live backend API does not expose a tenant notifications feed yet. Check Orders, Payments, and Inventory for real-time updates.",
+            "لا يوفّر خادم API الحالي مسارًا لإشعارات المقهى بعد. راجع الطلبات والمدفوعات والمخزون لمتابعة التحديثات المباشرة.",
+          )}
+        />
+      </Section>
+    </>
+  );
+}
+
+function DemoOwnerNotifications() {
   const { t, L, relative, dateTime } = useI18n();
   const { data, cafe } = useOwnerScope();
   const [tab, setTab] = useState<"all" | "unread">("all");

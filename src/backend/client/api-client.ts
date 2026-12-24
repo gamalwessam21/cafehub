@@ -33,6 +33,14 @@ export interface ApiRequestOptions {
 
 const refreshLocks: Partial<Record<AuthScope, Promise<StoredTokenSession | null>>> = {};
 
+export function resolveIdempotencyKey(explicit?: string): string {
+  if (explicit && explicit.trim().length > 0) return explicit.trim();
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function buildQueryString(
   query?: ApiRequestOptions["query"],
 ): string {

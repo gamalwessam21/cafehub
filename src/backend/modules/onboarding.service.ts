@@ -1,4 +1,4 @@
-import { apiClient } from "../client/api-client";
+import { apiClient, resolveIdempotencyKey } from "../client/api-client";
 import type {
   OnboardingStatusResponse,
   OwnerRegistrationResponse,
@@ -17,16 +17,10 @@ export function postOnboardingRequestsByIdPayments(
   idempotencyKey?: string,
   signal?: AbortSignal,
 ): Promise<PaymentOutcomeResponse> {
-  const key =
-    idempotencyKey && idempotencyKey.trim().length > 0
-      ? idempotencyKey.trim()
-      : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   return apiClient.request<PaymentOutcomeResponse>({
     method: "POST",
     path: `/api/v1/onboarding/requests/${encodeURIComponent(String(id))}/payments`,
-    headers: { "Idempotency-Key": key },
+    headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) },
     authScope: "public",
     signal,
   });

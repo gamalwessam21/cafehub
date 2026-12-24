@@ -1,4 +1,4 @@
-import { apiClient } from "../client/api-client";
+import { apiClient, resolveIdempotencyKey } from "../client/api-client";
 import type {
   CreateMenuCategoryRequest,
   CreateProductRequest,
@@ -97,8 +97,8 @@ export function postMenuImportsByIdDiscard(slug: string, id: string, signal?: Ab
 }
 
 /** TenantMenuImports: POST /t/{slug}/api/v1/menu/imports/{id}/apply */
-export function postMenuImportsByIdApply(slug: string, id: string, signal?: AbortSignal): Promise<MenuImportSessionResponse> {
-  return apiClient.request<MenuImportSessionResponse>({ method: "POST", path: `/t/{slug}/api/v1/menu/imports/${encodeURIComponent(String(id))}/apply`, tenantSlug: slug, authScope: "tenant", signal });
+export function postMenuImportsByIdApply(slug: string, id: string, signal?: AbortSignal, idempotencyKey?: string): Promise<MenuImportSessionResponse> {
+  return apiClient.request<MenuImportSessionResponse>({ method: "POST", path: `/t/{slug}/api/v1/menu/imports/${encodeURIComponent(String(id))}/apply`, tenantSlug: slug, authScope: "tenant", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, signal });
 }
 
 /** TenantProducts: GET /t/{slug}/api/v1/menu/products */

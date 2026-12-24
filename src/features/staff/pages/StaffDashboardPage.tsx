@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BellRing, Check, ConciergeBell, PlusCircle, Volume2, VolumeX, Wifi } from "lucide-react";
 import { toast } from "sonner";
@@ -17,7 +17,8 @@ import { useStaffScope } from "../hooks/scope";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 import { useAcceptOrderMutation } from "@/backend/query/use-api-mutations";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
@@ -38,24 +39,43 @@ export function StaffDashboardPage() {
 function ApiStaffDashboard() {
   const { t, money, relative, lang } = useI18n();
   const slug = getActiveTenantSlug();
+  const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
-  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? undefined;
-  const ordersQuery = useTenantOrdersQuery(slug, meBranchId ? { BranchId: meBranchId } : undefined, true);
+  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const apiBranchId = useMemo(
+    () => meBranchId || resolveRequiredBranchId(branchFilter, branches),
+    [meBranchId, branchFilter, branches],
+  );
+  const ordersQuery = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, Boolean(apiBranchId));
   const acceptMut = useAcceptOrderMutation(slug ?? "");
 
+  const noBranchYet = !branchesQ.isLoading && !meQ.isLoading && !branchesQ.isError && !apiBranchId;
   const errMsg = !slug
     ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-    : ordersQuery.error instanceof ApiError
-      ? ordersQuery.error.toUserMessage(lang)
-      : ordersQuery.isError
-        ? t("Failed to load orders.", "تعذر تحميل الطلبات.")
-        : null;
+    : branchesQ.error instanceof ApiError
+      ? branchesQ.error.toUserMessage(lang)
+      : ordersQuery.error instanceof ApiError
+        ? ordersQuery.error.toUserMessage(lang)
+        : ordersQuery.isError
+          ? t("Failed to load orders.", "تعذر تحميل الطلبات.")
+          : null;
   const apiOrders = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
   return (
     <>
       <PageHeader title={t("Live orders", "الطلبات المباشرة")} description={t("Live orders synced from CafeHub backend.", "الطلبات المباشرة المتزامنة مع خادم CafeHub.")} />
-      <ApiStatusBanner isLoading={ordersQuery.isLoading} errorMessage={errMsg} onRetry={() => void ordersQuery.refetch()} />
-      <div className="surface-card divide-y">
+      <ApiStatusBanner
+        isLoading={(!meBranchId && branchesQ.isLoading) || (Boolean(apiBranchId) && ordersQuery.isLoading)}
+        errorMessage={errMsg}
+        onRetry={() => void (apiBranchId ? ordersQuery.refetch() : branchesQ.refetch())}
+      />
+      {noBranchYet ? (
+        <div className="surface-card p-8 text-center text-sm text-muted-foreground">
+          {t("No branch assigned yet.", "لا يوجد فرع مخصص بعد.")}
+        </div>
+      ) : (
+        <div className="surface-card divide-y">
         {apiOrders.map((o) => (
           <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
             <div className="space-y-0.5">
@@ -85,7 +105,8 @@ function ApiStaffDashboard() {
             </div>
           </div>
         ))}
-      </div>
+        </div>
+      )}
     </>
   );
 }

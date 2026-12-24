@@ -18,7 +18,207 @@ import type { Product } from "@/state/demo/types";
 import { uid } from "@/state/demo/util";
 import { cn } from "@/shared/utils/cn";
 
+import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
+import { resolveDomainSource } from "@/backend/config/data-source.config";
+import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import {
+  useTenantBranchesQuery,
+  useTenantMeQuery,
+  useTenantProductsQuery,
+  useTenantTablesQuery,
+} from "@/backend/query/use-api-queries";
+import { useCreateAssistedOrderMutation } from "@/backend/query/use-api-mutations";
+import { ApiError } from "@/backend/errors/api-error";
+
 export function StaffNewOrderPage() {
+  const isApi = resolveDomainSource("staff") === "api";
+  if (isApi) return <ApiStaffNewOrder />;
+  return <DemoStaffNewOrder />;
+}
+
+function ApiStaffNewOrder() {
+  const { t, money, lang } = useI18n();
+  const nav = useNavigate();
+  const slug = getActiveTenantSlug();
+  const [branchFilter] = useSelectedBranchFilter(slug);
+  const meQ = useTenantMeQuery(slug, true);
+  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const apiBranchId = useMemo(
+    () => meBranchId || resolveRequiredBranchId(branchFilter, branches) || null,
+    [meBranchId, branchFilter, branches],
+  );
+  const tablesQ = useTenantTablesQuery(slug, apiBranchId, Boolean(apiBranchId));
+  const productsQ = useTenantProductsQuery(slug, true);
+  const assistedMut = useCreateAssistedOrderMutation(slug ?? "");
+
+  const [tableId, setTableId] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [search, setSearch] = useState("");
+  const [cart, setCart] = useState<{ productId: string; name: string; price: number; qty: number }[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const tables = tablesQ.data?.items ?? [];
+  const products = useMemo(
+    () =>
+      (productsQ.data?.items ?? []).filter(
+        (p) => !search || p.name.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [productsQ.data?.items, search],
+  );
+  const total = cart.reduce((s, item) => s + item.price * item.qty, 0);
+
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : productsQ.error instanceof ApiError
+      ? productsQ.error.toUserMessage(lang)
+      : tablesQ.error instanceof ApiError
+        ? tablesQ.error.toUserMessage(lang)
+        : null;
+
+  const submit = () => {
+    const e: Record<string, string> = {};
+    const trimmed = guestName.trim();
+    if (!tableId) e.table = t("Choose the table.", "اختر الطاولة.");
+    if (!trimmed) e.name = t("Enter the customer's display name.", "أدخل اسم العميل.");
+    else if (/\d/.test(trimmed)) e.name = t("Display name must not contain numbers.", "الاسم يجب ألا يحتوي على أرقام.");
+    if (cart.length === 0) e.basket = t("Add at least one item.", "أضف صنفًا واحدًا على الأقل.");
+    setErrors(e);
+    if (Object.keys(e).length || !slug) return;
+
+    assistedMut.mutate(
+      {
+        tableId,
+        serviceType: "DineIn",
+        guestDisplayName: trimmed,
+        expectedTotal: total,
+        lines: cart.map((item) => ({
+          productId: item.productId,
+          sizeId: null,
+          quantity: item.qty,
+          addonIds: [],
+          note: null,
+        })) as never,
+      },
+      {
+        onSuccess: (res) => {
+          toast.success(
+            t(`Order #${res.orderNumber ?? ""} sent`, `تم إرسال الطلب #${res.orderNumber ?? ""}`),
+          );
+          setCart([]);
+          setGuestName("");
+          nav({ to: "/staff" });
+        },
+        onError: (err) => {
+          toast.error(
+            err instanceof ApiError
+              ? err.toUserMessage(lang)
+              : t("Could not submit order.", "تعذر إرسال الطلب."),
+          );
+        },
+      },
+    );
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={t("Captain-assisted order", "طلب بمساعدة الكابتن")}
+        description={t("Submit an assisted order directly to the live backend.", "إرسال طلب بمساعدة الكابتن مباشرة إلى الخادم.")}
+      />
+      <ApiStatusBanner
+        isLoading={productsQ.isLoading || (Boolean(apiBranchId) && tablesQ.isLoading)}
+        errorMessage={errMsg}
+        onRetry={() => void Promise.all([productsQ.refetch(), apiBranchId ? tablesQ.refetch() : branchesQ.refetch()])}
+      />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <section>
+          <div className="mb-4">
+            <SearchInput value={search} onChange={setSearch} placeholder={t("Search menu…", "ابحث في القائمة…")} className="sm:max-w-xs" />
+          </div>
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {products.map((p) => {
+              const price = Number((p as { defaultSizePrice?: number | string | null; price?: number | string | null }).defaultSizePrice ?? (p as { price?: number | string | null }).price ?? 0);
+              return (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCart((prev) => {
+                        const existing = prev.find((x) => x.productId === p.id);
+                        if (existing) {
+                          return prev.map((x) => (x.productId === p.id ? { ...x, qty: Math.min(20, x.qty + 1) } : x));
+                        }
+                        return [...prev, { productId: p.id, name: p.name, price, qty: 1 }];
+                      })
+                    }
+                    className="hover-lift surface-card w-full p-3 text-start"
+                  >
+                    <p className="line-clamp-1 text-sm font-semibold">{p.name}</p>
+                    <p className="num text-sm font-bold text-secondary">{money(price)}</p>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        <aside className="surface-card h-fit space-y-4 p-5 lg:sticky lg:top-20">
+          <div className="flex items-center gap-2"><ShoppingBasket className="size-5 text-secondary" /><p className="font-bold">{t("Order", "الطلب")}</p></div>
+          <Field label={t("Table", "الطاولة")} required error={errors.table}>
+            <Select value={tableId} onValueChange={(v) => { setTableId(v); setErrors((x) => ({ ...x, table: "" })); }}>
+              <SelectTrigger><SelectValue placeholder={t("Choose table…", "اختر الطاولة…")} /></SelectTrigger>
+              <SelectContent>
+                {tables.map((tb) => (
+                  <SelectItem key={tb.id} value={tb.id}>
+                    {t("Table", "طاولة")} {String((tb as { tableNumber?: number | string; number?: number | string }).tableNumber ?? (tb as { number?: number | string }).number ?? tb.id.slice(0, 6))}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label={t("Customer display name", "اسم العميل")} required error={errors.name}>
+            <Input value={guestName} maxLength={64} onChange={(e) => { setGuestName(e.target.value); setErrors((x) => ({ ...x, name: "" })); }} placeholder={t("e.g. Ahmed", "مثال: أحمد")} />
+          </Field>
+          {cart.length === 0 ? (
+            <p className={cn("rounded-xl border border-dashed p-4 text-center text-sm", errors.basket ? "border-destructive text-destructive" : "text-muted-foreground")}>
+              {errors.basket || t("Tap products to add them.", "اضغط على الأصناف لإضافتها.")}
+            </p>
+          ) : (
+            <ul className="divide-y rounded-xl border">
+              {cart.map((item) => (
+                <li key={item.productId} className="flex items-center gap-2 p-2.5 text-sm">
+                  <span className="min-w-0 flex-1 truncate font-semibold">{item.name}</span>
+                  <div className="flex items-center rounded-full border">
+                    <button type="button" className="press grid size-8 place-items-center" onClick={() => setCart((c) => c.map((x) => (x.productId === item.productId ? { ...x, qty: x.qty - 1 } : x)).filter((x) => x.qty > 0))}>
+                      {item.qty === 1 ? <Trash2 className="size-3.5" /> : <Minus className="size-3.5" />}
+                    </button>
+                    <span className="num w-5 text-center text-xs font-bold">{item.qty}</span>
+                    <button type="button" className="press grid size-8 place-items-center" onClick={() => setCart((c) => c.map((x) => (x.productId === item.productId ? { ...x, qty: Math.min(20, x.qty + 1) } : x)))}>
+                      <Plus className="size-3.5" />
+                    </button>
+                  </div>
+                  <span className="num w-16 text-end font-semibold">{money(item.price * item.qty)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center justify-between border-t pt-3 font-bold">
+            <span>{t("Total", "الإجمالي")}</span>
+            <span className="num">{money(total)}</span>
+          </div>
+          <Button className="w-full" disabled={assistedMut.isPending} onClick={submit}>
+            <CheckCircle2 className="size-4" />
+            {assistedMut.isPending ? t("Sending…", "جارٍ الإرسال…") : t("Submit order", "إرسال الطلب")}
+          </Button>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function DemoStaffNewOrder() {
   const { t, L, money } = useI18n();
   const { data, branch, cafe } = useStaffScope();
   const nav = useNavigate();

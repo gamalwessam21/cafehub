@@ -70,7 +70,14 @@
 ## Phase 5 — Gradual Feature Integration
 - [x] All 210 operations implemented at service layer (`17` Integrated in UI, `193` Service only) — tracked in `docs/backend/api-coverage-matrix.md`
 
-## Phase 6 — Final Verification & Swagger 3.1.1 Compliance Audit
+## Phase 7 — Live OpenAPI 3.1.1 Alignment, Orders.BranchRequired Fix & Production Hardening
+- [x] Diffed live `https://cafehub-backend.runasp.net/openapi/v1.json` (HTTP 200) against uploaded `swaggerr.json`: discovered 22 required param/header diffs and 33 changed schemas (string enums + `BillDetail.receiptId`)
+- [x] Fixed `Orders.BranchRequired` 400: gated `useTenantOrdersQuery` and `useTenantAttendanceQuery` on non-empty `BranchId`, added deduplicated `useTenantOrdersMultiBranchQuery` with partial-failure reporting, updated `OwnerLayout`, `OwnerOrdersPage`, `StaffLayout`, `StaffDashboardPage`, `StaffKitchenPage`, `StaffAttendancePage`
+- [x] Added shared `resolveIdempotencyKey` helper in `src/backend/client/api-client.ts` and wired required `Idempotency-Key` header on all 10 live OpenAPI mutation endpoints
+- [x] Completed API-mode views for `OwnerSettingsPage`, `OwnerNotificationsPage`, `OwnerReportsPage`, and `StaffNewOrderPage` (assisted order creation), eliminating production Demo data leaks
+- [x] Hardened `RoleGate.tsx` to enforce Owner vs Staff role access using `useTenantMeQuery`
+- [x] Split `StaffKitchenPage` and `StaffAttendancePage` into `Api*`/`Demo*` components (`0` non-Prettier lint issues across all 22 touched files)
+- [x] Added `Idempotency-Key` compliance test for all 9 tenant/guest mutations in `src/backend/swagger-compliance.test.ts` (51 passing tests across 6 files)
 - [x] Added `src/backend/tenant/branch-context.ts` (`formatApiDate`, `toApiDateRange`, `useSelectedBranchFilter`, `resolveOptionalBranchId`, `resolveRequiredBranchId`)
 - [x] Fixed `postOnboardingRequestsByIdPayments` (`Idempotency-Key` header + stable per-attempt key in `GetStartedPage.tsx`)
 - [x] Fixed `useTenantDashboardQuery`, `useTenantDashboardLeakageQuery`, `useTenantInsightsQuery` (`from`, `to` `YYYY-MM-DD`, optional `branchId`) and wired full DTOs in `OwnerDashboardPage.tsx` & `OwnerInsightsPage.tsx`

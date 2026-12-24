@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BellRing, CheckCheck, Play, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/shared/components/layouts/PageHeader";
@@ -15,7 +15,8 @@ import { ChefHat } from "lucide-react";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 import { adaptApiOrderFeedItem } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
 
@@ -28,35 +29,57 @@ function useNow(ms = 15000) {
 }
 
 export function StaffKitchenPage() {
-  const { t, L, lang } = useI18n();
   const isApi = resolveDomainSource("staff") === "api";
-  const slug = getActiveTenantSlug();
-  const ordersQ = useTenantOrdersQuery(slug, isApi);
+  if (isApi) return <ApiStaffKitchen />;
+  return <DemoStaffKitchen />;
+}
 
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+function ApiStaffKitchen() {
+  const { t, lang } = useI18n();
+  const slug = getActiveTenantSlug();
+  const [branchFilter] = useSelectedBranchFilter(slug);
+  const meQ = useTenantMeQuery(slug, true);
+  const branchesQ = useTenantBranchesQuery(slug, true);
+  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const apiBranchId = useMemo(
+    () => meBranchId || resolveRequiredBranchId(branchFilter, branches),
+    [meBranchId, branchFilter, branches],
+  );
+  const ordersQ = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, Boolean(apiBranchId));
+
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : branchesQ.error instanceof ApiError
+      ? branchesQ.error.toUserMessage(lang)
       : ordersQ.error instanceof ApiError
         ? ordersQ.error.toUserMessage(lang)
         : ordersQ.isError
           ? t("Failed to load kitchen queue.", "تعذر تحميل طلبات المطبخ.")
           : null;
-    const apiOrders = (ordersQ.data?.items ?? []).map(adaptApiOrderFeedItem);
-    return (
-      <>
-        <PageHeader title={t("Kitchen display", "شاشة المطبخ")} description={t("Live kitchen orders from CafeHub backend.", "طلبات المطبخ المباشرة من خادم CafeHub.")} />
-        <ApiStatusBanner isLoading={ordersQ.isLoading} errorMessage={errMsg} onRetry={() => void ordersQ.refetch()} />
-        <div className="surface-card divide-y">
-          {apiOrders.map((o) => (
-            <div key={o.id} className="flex items-center justify-between px-4 py-3 text-sm">
-              <span className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""}</span>
-              <StatusBadge status={o.status} />
-            </div>
-          ))}
-        </div>
-      </>
-    );
-  }
+  const apiOrders = (ordersQ.data?.items ?? []).map(adaptApiOrderFeedItem);
+  return (
+    <>
+      <PageHeader title={t("Kitchen display", "شاشة المطبخ")} description={t("Live kitchen orders from CafeHub backend.", "طلبات المطبخ المباشرة من خادم CafeHub.")} />
+      <ApiStatusBanner
+        isLoading={(!meBranchId && branchesQ.isLoading) || (Boolean(apiBranchId) && ordersQ.isLoading)}
+        errorMessage={errMsg}
+        onRetry={() => void (apiBranchId ? ordersQ.refetch() : branchesQ.refetch())}
+      />
+      <div className="surface-card divide-y">
+        {apiOrders.map((o) => (
+          <div key={o.id} className="flex items-center justify-between px-4 py-3 text-sm">
+            <span className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""}</span>
+            <StatusBadge status={o.status} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function DemoStaffKitchen() {
+  const { t, L } = useI18n();
   const { data, branch, staff, session } = useStaffScope();
   const station: Station | "all" = session.stationFilter !== "all" ? (session.stationFilter as Station) : staff?.station ?? "all";
   const [online, setOnline] = useState(true);

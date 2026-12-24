@@ -1,4 +1,4 @@
-import { apiClient } from "../client/api-client";
+import { apiClient, resolveIdempotencyKey } from "../client/api-client";
 import type {
   AssignRefundRequestRequest,
   AssignRefundRequestResult,
@@ -42,8 +42,8 @@ export function getBillsByBillId(slug: string, billId: string, signal?: AbortSig
 }
 
 /** TenantBills: POST /t/{slug}/api/v1/bills/{billId}/payments/cash */
-export function postBillsByBillIdPaymentsCash(slug: string, billId: string, body: ConfirmCashPaymentRequest, signal?: AbortSignal): Promise<ConfirmCashPaymentResult> {
-  return apiClient.request<ConfirmCashPaymentResult>({ method: "POST", path: `/t/{slug}/api/v1/bills/${encodeURIComponent(String(billId))}/payments/cash`, tenantSlug: slug, authScope: "tenant", body, signal });
+export function postBillsByBillIdPaymentsCash(slug: string, billId: string, body: ConfirmCashPaymentRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<ConfirmCashPaymentResult> {
+  return apiClient.request<ConfirmCashPaymentResult>({ method: "POST", path: `/t/{slug}/api/v1/bills/${encodeURIComponent(String(billId))}/payments/cash`, tenantSlug: slug, authScope: "tenant", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantBills: GET /t/{slug}/api/v1/bills/{billId}/receipt */
@@ -77,8 +77,8 @@ export function postOrdersByOrderIdReject(slug: string, orderId: string, body: R
 }
 
 /** TenantOrders: POST /t/{slug}/api/v1/orders/assisted */
-export function postOrdersAssisted(slug: string, body: SubmitAssistedOrderRequest, signal?: AbortSignal): Promise<AssistedOrderResponse> {
-  return apiClient.request<AssistedOrderResponse>({ method: "POST", path: "/t/{slug}/api/v1/orders/assisted", tenantSlug: slug, authScope: "tenant", body, signal });
+export function postOrdersAssisted(slug: string, body: SubmitAssistedOrderRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<AssistedOrderResponse> {
+  return apiClient.request<AssistedOrderResponse>({ method: "POST", path: "/t/{slug}/api/v1/orders/assisted", tenantSlug: slug, authScope: "tenant", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantOrders: GET /t/{slug}/api/v1/orders/missed-summary */

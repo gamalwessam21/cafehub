@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { BarChart3, Bell, BookOpen, Boxes, Building, ClipboardList, CreditCard, LayoutDashboard, LogOut, QrCode, Settings, Sparkles, Store, Users, Wallet, Wifi, AlertTriangle } from "lucide-react";
 import { AppShell } from "@/shared/components/layouts/AppShell";
@@ -10,8 +11,9 @@ import { useI18n } from "@/i18n";
 import { inventoryAlerts } from "@/state/demo/selectors";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug, setActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { logoutTenant } from "@/backend/auth/auth-session";
-import { useTenantCafeProfileQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { useTenantBranchesQuery, useTenantCafeProfileQuery, useTenantOrdersMultiBranchQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 
 export function OwnerLayout() {
   const { t, L } = useI18n();
@@ -19,11 +21,21 @@ export function OwnerLayout() {
   const { data, cafe, tenant } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
   const slug = getActiveTenantSlug();
+  const [branchFilter] = useSelectedBranchFilter(slug);
   const profileQ = useTenantCafeProfileQuery(slug, isApi);
-  const ordersQ = useTenantOrdersQuery(slug, isApi);
+  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const selectedBranchId = useMemo(
+    () => resolveOptionalBranchId(branchFilter, branches),
+    [branchFilter, branches],
+  );
+  const allBranchIds = useMemo(() => branches.map((b) => b.id).filter(Boolean), [branches]);
+  const singleOrdersQ = useTenantOrdersQuery(slug, { BranchId: selectedBranchId }, isApi && Boolean(selectedBranchId));
+  const multiOrdersQ = useTenantOrdersMultiBranchQuery(slug, allBranchIds, undefined, isApi && !selectedBranchId && allBranchIds.length > 0);
+  const apiOrderItems = selectedBranchId ? (singleOrdersQ.data?.items ?? []) : (multiOrdersQ.data?.items ?? []);
 
   const pending = isApi
-    ? (ordersQ.data?.items?.filter((o) => /pending/i.test(o.status)).length ?? 0)
+    ? apiOrderItems.filter((o) => /pending/i.test(o.status)).length
     : data.orders.filter((o) => o.cafeId === cafe.id && o.status === "pending").length;
   const alerts = isApi ? 0 : inventoryAlerts(data, cafe.id).length;
   const unread = isApi ? 0 : data.notifications.filter((n) => n.audience === "owner" && (!n.scopeId || n.scopeId === cafe.id) && !n.read).length;

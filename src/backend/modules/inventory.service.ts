@@ -1,4 +1,4 @@
-import { apiClient } from "../client/api-client";
+import { apiClient, resolveIdempotencyKey } from "../client/api-client";
 import type {
   CreateInventoryItemRequest,
   InventoryAlertKind,
@@ -53,8 +53,8 @@ export function getInventoryBranchesByBranchIdBatches(slug: string, branchId: st
 }
 
 /** TenantInventory: POST /t/{slug}/api/v1/inventory/branches/{branchId}/batches */
-export function postInventoryBranchesByBranchIdBatches(slug: string, branchId: string, body: ReceiveStockRequest, signal?: AbortSignal): Promise<InventoryBatchResponse> {
-  return apiClient.request<InventoryBatchResponse>({ method: "POST", path: `/t/{slug}/api/v1/inventory/branches/${encodeURIComponent(String(branchId))}/batches`, tenantSlug: slug, authScope: "tenant", body, signal });
+export function postInventoryBranchesByBranchIdBatches(slug: string, branchId: string, body: ReceiveStockRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<InventoryBatchResponse> {
+  return apiClient.request<InventoryBatchResponse>({ method: "POST", path: `/t/{slug}/api/v1/inventory/branches/${encodeURIComponent(String(branchId))}/batches`, tenantSlug: slug, authScope: "tenant", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantInventory: GET /t/{slug}/api/v1/inventory/stock */

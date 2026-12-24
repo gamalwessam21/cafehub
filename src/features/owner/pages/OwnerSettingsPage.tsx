@@ -11,8 +11,90 @@ import { useI18n } from "@/i18n";
 import { demo } from "@/state/demo/store";
 import { DEFAULT_CAFE_SETTINGS } from "@/state/demo/config";
 import type { CafeSettings } from "@/state/demo/types";
+import { resolveDomainSource } from "@/backend/config/data-source.config";
+import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { useTenantBranchesQuery, useTenantCafeProfileQuery } from "@/backend/query/use-api-queries";
+import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
+import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerSettingsPage() {
+  const isApi = resolveDomainSource("owner") === "api";
+  if (isApi) return <ApiOwnerSettings />;
+  return <DemoOwnerSettings />;
+}
+
+function ApiOwnerSettings() {
+  const { t, lang } = useI18n();
+  const slug = getActiveTenantSlug();
+  const profileQ = useTenantCafeProfileQuery(slug, true);
+  const branchesQ = useTenantBranchesQuery(slug, true);
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : profileQ.error instanceof ApiError
+      ? profileQ.error.toUserMessage(lang)
+      : branchesQ.error instanceof ApiError
+        ? branchesQ.error.toUserMessage(lang)
+        : null;
+  const branches = branchesQ.data?.items ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title={t("Café settings", "إعدادات المقهى")}
+        description={t("Live workspace configuration and branch overview.", "إعدادات مساحة العمل المباشرة ونظرة عامة على الفروع.")}
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/owner/profile">{t("Café profile", "ملف المقهى")}</Link>
+          </Button>
+        }
+      />
+      <ApiStatusBanner
+        isLoading={profileQ.isLoading || branchesQ.isLoading}
+        errorMessage={errMsg}
+        onRetry={() => void Promise.all([profileQ.refetch(), branchesQ.refetch()])}
+      />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Section
+          icon={Globe2}
+          title={t("Workspace summary", "ملخص مساحة العمل")}
+          description={t("Synced from your café profile.", "محدّث من ملف مقهاك.")}
+        >
+          <div className="grid gap-2 text-sm sm:grid-cols-2">
+            <ReadOnly label={t("Café name", "اسم المقهى")} value={profileQ.data?.cafeName ?? "—"} />
+            <ReadOnly label={t("Tenant slug", "معرّف المقهى")} value={slug ?? "—"} />
+            <ReadOnly label={t("Currency", "العملة")} value={t("Egyptian pound (EGP)", "الجنيه المصري (ج.م)")} />
+            <ReadOnly label={t("Time zone", "المنطقة الزمنية")} value={t("Cairo (UTC+2)", "القاهرة (UTC+2)")} />
+          </div>
+        </Section>
+        <Section
+          icon={Printer}
+          title={t("Branches & operations", "الفروع والتشغيل")}
+          description={t("Manage branches, tables, and WiFi policies from their dedicated pages.", "أدر الفروع والطاولات وسياسات الواي فاي من صفحاتها المخصصة.")}
+        >
+          {branches.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("No branches configured yet.", "لا توجد فروع مهيأة بعد.")}</p>
+          ) : (
+            <div className="space-y-2">
+              {branches.map((b) => (
+                <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3 text-sm">
+                  <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
+                  <span className="text-xs text-muted-foreground">{String(b.lifecycleStatus ?? "Active")}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm"><Link to="/owner/branches">{t("Manage branches", "إدارة الفروع")}</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link to="/owner/wifi">{t("WiFi settings", "إعدادات الواي فاي")}</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link to="/owner/subscription">{t("Subscription", "الاشتراك")}</Link></Button>
+          </div>
+        </Section>
+      </div>
+    </>
+  );
+}
+
+function DemoOwnerSettings() {
   const { t, L } = useI18n();
   const { cafe, branches } = useOwnerScope();
   const s: CafeSettings = { ...DEFAULT_CAFE_SETTINGS, ...cafe.settings };

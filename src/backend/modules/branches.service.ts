@@ -1,4 +1,4 @@
-import { apiClient } from "../client/api-client";
+import { apiClient, resolveIdempotencyKey } from "../client/api-client";
 import type {
   BranchLifecycleRequest,
   BranchLifecycleStatus,
@@ -52,8 +52,8 @@ export function postBranchesByBranchIdRetire(slug: string, branchId: string, bod
 }
 
 /** TenantBranchInventory: POST /t/{slug}/api/v1/branches/{branchId}/inventory/movements */
-export function postBranchesByBranchIdInventoryMovements(slug: string, branchId: string, body: RecordStockMovementRequest, signal?: AbortSignal): Promise<(StockMovementResponse)[]> {
-  return apiClient.request<(StockMovementResponse)[]>({ method: "POST", path: `/t/{slug}/api/v1/branches/${encodeURIComponent(String(branchId))}/inventory/movements`, tenantSlug: slug, authScope: "tenant", body, signal });
+export function postBranchesByBranchIdInventoryMovements(slug: string, branchId: string, body: RecordStockMovementRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<(StockMovementResponse)[]> {
+  return apiClient.request<(StockMovementResponse)[]>({ method: "POST", path: `/t/{slug}/api/v1/branches/${encodeURIComponent(String(branchId))}/inventory/movements`, tenantSlug: slug, authScope: "tenant", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantBranchProductAvailability: PUT /t/{slug}/api/v1/branches/{branchId}/menu/availability/products/{productId} */

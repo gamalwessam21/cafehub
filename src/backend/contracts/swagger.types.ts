@@ -157,6 +157,7 @@ export interface BillDetail {
   remainingAmount: number | string;
   settlementType: string | null;
   groups: (BillGuestGroup)[];
+  receiptId?: string | null;
 }
 
 export interface BillGuestGroup {

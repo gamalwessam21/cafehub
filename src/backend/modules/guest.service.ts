@@ -1,4 +1,4 @@
-import { apiClient } from "../client/api-client";
+import { apiClient, resolveIdempotencyKey } from "../client/api-client";
 import type {
   GuestBannerResponse,
   GuestMuteResponse,
@@ -30,13 +30,13 @@ export function getGuestBillsByBillReferencePayments(slug: string, billReference
 }
 
 /** TenantGuestBills: POST /t/{slug}/api/v1/guest/bills/{billReference}/refund-requests (multipart/form-data) */
-export function postGuestBillsByBillReferenceRefundRequests(slug: string, billReference: string, body: FormData, signal?: AbortSignal): Promise<SubmitGuestRefundRequestResult> {
-  return apiClient.request<SubmitGuestRefundRequestResult>({ method: "POST", path: `/t/{slug}/api/v1/guest/bills/${encodeURIComponent(String(billReference))}/refund-requests`, tenantSlug: slug, authScope: "public", body, signal });
+export function postGuestBillsByBillReferenceRefundRequests(slug: string, billReference: string, body: FormData, signal?: AbortSignal, idempotencyKey?: string): Promise<SubmitGuestRefundRequestResult> {
+  return apiClient.request<SubmitGuestRefundRequestResult>({ method: "POST", path: `/t/{slug}/api/v1/guest/bills/${encodeURIComponent(String(billReference))}/refund-requests`, tenantSlug: slug, authScope: "public", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantGuestBills: POST /t/{slug}/api/v1/guest/bills/{billReference}/payment-proofs */
-export function postGuestBillsByBillReferencePaymentProofs(slug: string, billReference: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<SubmitPaymentProofResult> {
-  return apiClient.request<SubmitPaymentProofResult>({ method: "POST", path: `/t/{slug}/api/v1/guest/bills/${encodeURIComponent(String(billReference))}/payment-proofs`, tenantSlug: slug, authScope: "public", body, signal });
+export function postGuestBillsByBillReferencePaymentProofs(slug: string, billReference: string, body: Record<string, unknown>, signal?: AbortSignal, idempotencyKey?: string): Promise<SubmitPaymentProofResult> {
+  return apiClient.request<SubmitPaymentProofResult>({ method: "POST", path: `/t/{slug}/api/v1/guest/bills/${encodeURIComponent(String(billReference))}/payment-proofs`, tenantSlug: slug, authScope: "public", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantGuestMedia: GET /t/{slug}/api/v1/guest/media/{key} */
@@ -65,8 +65,8 @@ export function getGuestMutesSummary(slug: string, query?: { BranchId?: string; 
 }
 
 /** TenantGuestOrders: POST /t/{slug}/api/v1/guest/orders */
-export function postGuestOrders(slug: string, body: SubmitGuestOrderRequest, signal?: AbortSignal): Promise<GuestOrderResponse> {
-  return apiClient.request<GuestOrderResponse>({ method: "POST", path: "/t/{slug}/api/v1/guest/orders", tenantSlug: slug, authScope: "public", body, signal });
+export function postGuestOrders(slug: string, body: SubmitGuestOrderRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<GuestOrderResponse> {
+  return apiClient.request<GuestOrderResponse>({ method: "POST", path: "/t/{slug}/api/v1/guest/orders", tenantSlug: slug, authScope: "public", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantGuestOrders: GET /t/{slug}/api/v1/guest/orders/{publicReference} */
@@ -110,8 +110,8 @@ export function getGuestRefundRequestsByPublicReference(slug: string, publicRefe
 }
 
 /** TenantGuestWifi: POST /t/{slug}/api/v1/guest/wifi/{code}/orders */
-export function postGuestWifiByCodeOrders(slug: string, code: string, body: SubmitWifiOrderRequest, signal?: AbortSignal): Promise<GuestOrderResponse> {
-  return apiClient.request<GuestOrderResponse>({ method: "POST", path: `/t/{slug}/api/v1/guest/wifi/${encodeURIComponent(String(code))}/orders`, tenantSlug: slug, authScope: "public", body, signal });
+export function postGuestWifiByCodeOrders(slug: string, code: string, body: SubmitWifiOrderRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<GuestOrderResponse> {
+  return apiClient.request<GuestOrderResponse>({ method: "POST", path: `/t/{slug}/api/v1/guest/wifi/${encodeURIComponent(String(code))}/orders`, tenantSlug: slug, authScope: "public", headers: { "Idempotency-Key": resolveIdempotencyKey(idempotencyKey) }, body, signal });
 }
 
 /** TenantGuestWifi: GET /t/{slug}/api/v1/guest/wifi/{code} */

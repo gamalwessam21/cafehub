@@ -193,7 +193,7 @@ function ApiDashboard() {
 
       <ApiStatusBanner isLoading={dashQ.isLoading} errorMessage={errMsg} onRetry={() => void dashQ.refetch()} />
 
-      {d && (
+      {!dashQ.isError && d && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <StatCard icon={Coins} tone="dark" label={t("Sales", "المبيعات")} value={sales} format={(n) => money(n)} />

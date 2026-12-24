@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { ChefHat, ClipboardList, Clock, LogOut, PlusCircle, Receipt } from "lucide-react";
 import { AppShell, type NavItem } from "@/shared/components/layouts/AppShell";
@@ -13,8 +13,9 @@ import { demo } from "@/state/demo/store";
 import { ymd } from "@/state/demo/util";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug, setActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { logoutTenant } from "@/backend/auth/auth-session";
-import { useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
+import { useTenantBranchesQuery, useTenantMeQuery, useTenantOrdersQuery } from "@/backend/query/use-api-queries";
 
 function Clock2() {
   const { time } = useI18n();
@@ -29,8 +30,16 @@ export function StaffLayout() {
   const { data, session, staff, branch, cafe } = useStaffScope();
   const isApi = resolveDomainSource("staff") === "api";
   const slug = getActiveTenantSlug();
+  const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, isApi);
-  const ordersQ = useTenantOrdersQuery(slug, isApi);
+  const branchesQ = useTenantBranchesQuery(slug, isApi);
+  const meBranchId = (meQ.data as { branchId?: string | null } | undefined)?.branchId ?? null;
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const apiBranchId = useMemo(
+    () => meBranchId || resolveRequiredBranchId(branchFilter, branches),
+    [meBranchId, branchFilter, branches],
+  );
+  const ordersQ = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, isApi && Boolean(apiBranchId));
 
   const pending = isApi
     ? (ordersQ.data?.items?.filter((o) => /pending/i.test(o.status)).length ?? 0)

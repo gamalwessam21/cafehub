@@ -157,7 +157,7 @@ export function useTenantDashboardLeakageQuery(
 }
 
 export function useTenantBranchesQuery(slug: string | null, enabled = true) {
-  const isApi = resolveDomainSource("owner") === "api";
+  const isApi = resolveDomainSource("owner") === "api" || resolveDomainSource("staff") === "api";
   return useQuery({
     queryKey: queryKeys.tenant.domain(slug ?? "", "branches"),
     queryFn: ({ signal }) => getBranches(slug!, undefined, signal),
@@ -167,16 +167,71 @@ export function useTenantBranchesQuery(slug: string | null, enabled = true) {
 
 export function useTenantOrdersQuery(
   slug: string | null,
-  queryOrEnabled?: boolean | { BranchId?: string; Status?: string },
-  enabledArg = true,
+  query?: { BranchId?: string; Status?: string; Page?: number; PageSize?: number },
+  enabled = true,
 ) {
   const isApi = resolveDomainSource("owner") === "api" || resolveDomainSource("staff") === "api";
-  const enabled = typeof queryOrEnabled === "boolean" ? queryOrEnabled : enabledArg;
-  const query = typeof queryOrEnabled === "object" && queryOrEnabled !== null ? queryOrEnabled : undefined;
+  const branchId = query?.BranchId?.trim() || "";
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "orders", query?.BranchId ?? "all", query?.Status ?? "all"),
-    queryFn: ({ signal }) => getOrders(slug!, query, signal),
-    enabled: isApi && enabled && !!slug,
+    queryKey: queryKeys.tenant.domain(slug ?? "", "orders", branchId, query?.Status ?? "all", query?.Page ?? 1, query?.PageSize ?? 50),
+    queryFn: ({ signal }) =>
+      getOrders(
+        slug!,
+        {
+          BranchId: branchId,
+          ...(query?.Status ? { Status: query.Status } : {}),
+          ...(query?.Page != null ? { Page: query.Page } : {}),
+          ...(query?.PageSize != null ? { PageSize: query.PageSize } : {}),
+        },
+        signal,
+      ),
+    enabled: isApi && enabled && !!slug && branchId.length > 0,
+  });
+}
+
+/**
+ * Fetches orders across multiple authorized branches in parallel because live
+ * `GET /t/{slug}/api/v1/orders` requires `BranchId` on every request.
+ * Deduplicates by order `id` and reports any branches that failed to load.
+ */
+export function useTenantOrdersMultiBranchQuery(
+  slug: string | null,
+  branchIds: readonly string[],
+  status?: string,
+  enabled = true,
+) {
+  const isApi = resolveDomainSource("owner") === "api" || resolveDomainSource("staff") === "api";
+  const normalizedIds = Array.from(new Set(branchIds.map((b) => b.trim()).filter(Boolean))).sort();
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "orders", "multi", normalizedIds.join(","), status ?? "all"),
+    queryFn: async ({ signal }) => {
+      const results = await Promise.allSettled(
+        normalizedIds.map((BranchId) =>
+          getOrders(slug!, { BranchId, ...(status ? { Status: status } : {}) }, signal),
+        ),
+      );
+      const seen = new Map<string, Awaited<ReturnType<typeof getOrders>>["items"][number]>();
+      const failedBranchIds: string[] = [];
+      let firstError: unknown = null;
+      results.forEach((res, idx) => {
+        if (res.status === "fulfilled") {
+          for (const item of res.value.items ?? []) {
+            seen.set(item.id, item);
+          }
+        } else {
+          failedBranchIds.push(normalizedIds[idx]);
+          if (firstError === null) firstError = res.reason;
+        }
+      });
+      if (failedBranchIds.length === normalizedIds.length && firstError !== null) {
+        throw firstError;
+      }
+      const items = Array.from(seen.values()).sort((a, b) =>
+        String(b.submittedAt ?? "").localeCompare(String(a.submittedAt ?? "")),
+      );
+      return { items, failedBranchIds, totalBranches: normalizedIds.length };
+    },
+    enabled: isApi && enabled && !!slug && normalizedIds.length > 0,
   });
 }
 
@@ -295,12 +350,13 @@ export function useTenantWifiPackagesQuery(slug: string | null, enabled = true) 
   });
 }
 
-export function useTenantAttendanceQuery(slug: string | null, enabled = true) {
+export function useTenantAttendanceQuery(slug: string | null, branchId?: string | null, enabled = true) {
   const isApi = resolveDomainSource("staff") === "api" || resolveDomainSource("owner") === "api";
+  const normalizedBranchId = branchId?.trim() || "";
   return useQuery({
-    queryKey: queryKeys.tenant.domain(slug ?? "", "attendance"),
-    queryFn: ({ signal }) => getAttendance(slug!, undefined, signal),
-    enabled: isApi && enabled && !!slug,
+    queryKey: queryKeys.tenant.domain(slug ?? "", "attendance", normalizedBranchId),
+    queryFn: ({ signal }) => getAttendance(slug!, { BranchId: normalizedBranchId }, signal),
+    enabled: isApi && enabled && !!slug && normalizedBranchId.length > 0,
   });
 }
 
