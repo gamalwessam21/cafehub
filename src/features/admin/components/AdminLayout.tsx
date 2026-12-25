@@ -11,6 +11,14 @@ import { logoutAdmin } from "@/backend/auth/auth-session";
 import { useAdminOnboardingRequestsQuery } from "@/backend/query/use-api-queries";
 
 export function AdminLayout() {
+  return (
+    <RoleGate allow={["super_admin"]}>
+      <AdminLayoutContent />
+    </RoleGate>
+  );
+}
+
+function AdminLayoutContent() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const data = useData();
@@ -38,34 +46,32 @@ export function AdminLayout() {
   ) : undefined;
 
   return (
-    <RoleGate allow={["super_admin"]}>
-      <AppShell
-        title={t("Platform console", "لوحة المنصة")}
-        subtitle={t("Super Admin", "مدير المنصة")}
-        notifications={<NotificationsBell audience="super_admin" />}
-        footer={signOutFooter}
-        groups={[
-          { items: [{ to: "/admin", label: t("Overview", "نظرة عامة"), icon: LayoutDashboard, exact: true }] },
-          {
-            label: t("Onboarding", "الانضمام"),
-            items: [
-              { to: "/admin/requests", label: t("Onboarding requests", "طلبات الانضمام"), icon: Inbox, badge: pending },
-              { to: "/admin/provisioning", label: t("Provisioning", "التجهيز"), icon: Rocket, badge: prov },
-            ],
-          },
-          {
-            label: t("Platform", "المنصة"),
-            items: [
-              { to: "/admin/tenants", label: t("Tenants", "المستأجرون"), icon: Building2 },
-              { to: "/admin/subscriptions", label: t("Subscriptions", "الاشتراكات"), icon: CreditCard },
-              { to: "/admin/audit", label: t("Activity & audit", "النشاط والتدقيق"), icon: Activity },
-              { to: "/admin/settings", label: t("Settings", "الإعدادات"), icon: Settings },
-            ],
-          },
-        ]}
-      >
-        <Outlet />
-      </AppShell>
-    </RoleGate>
+    <AppShell
+      title={t("Platform console", "لوحة المنصة")}
+      subtitle={t("Super Admin", "مدير المنصة")}
+      notifications={<NotificationsBell audience="super_admin" />}
+      footer={signOutFooter}
+      groups={[
+        { items: [{ to: "/admin", label: t("Overview", "نظرة عامة"), icon: LayoutDashboard, exact: true }] },
+        {
+          label: t("Onboarding", "الانضمام"),
+          items: [
+            { to: "/admin/requests", label: t("Onboarding requests", "طلبات الانضمام"), icon: Inbox, badge: pending },
+            { to: "/admin/provisioning", label: t("Provisioning", "التجهيز"), icon: Rocket, badge: prov },
+          ],
+        },
+        {
+          label: t("Platform", "المنصة"),
+          items: [
+            { to: "/admin/tenants", label: t("Tenants", "المستأجرون"), icon: Building2 },
+            { to: "/admin/subscriptions", label: t("Subscriptions", "الاشتراكات"), icon: CreditCard },
+            { to: "/admin/audit", label: t("Activity & audit", "النشاط والتدقيق"), icon: Activity },
+            { to: "/admin/settings", label: t("Settings", "الإعدادات"), icon: Settings },
+          ],
+        },
+      ]}
+    >
+      <Outlet />
+    </AppShell>
   );
 }

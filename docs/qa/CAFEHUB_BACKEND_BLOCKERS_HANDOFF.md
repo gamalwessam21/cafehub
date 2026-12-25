@@ -22,7 +22,7 @@ The CafeHub frontend has completed its architecture refactor, full OpenAPI 3.1.1
 |---|---:|---|
 | **Critical** | 0 | None |
 | **High** | 3 | **BE-01** (missing Admin tenant list endpoint), **BE-02** (missing `tenantId` in onboarding DTOs), **BE-05** (missing seeded subscription records for demo cafés) |
-| **Medium** | 2 | **BE-03** (missing public forgot/reset-password flow), **BE-06** (inactive `manager@demo-nagma.test` account) |
+| **Medium** | 2 | **BE-03** (missing public forgot/reset-password flow), **BE-06** (`manager@demo-nagma.test` & `captain@demo-nagma.test` return `401 Auth.InvalidCredentials`) |
 | **Low** | 2 | **BE-04** (missing tenant-scoped notifications endpoint), **BE-07** (9 endpoints requiring `BranchId` without server-side all-branch aggregation), plus **BE-08** (legacy `/swagger/v1/swagger.json` returns `404`) |
 
 ---
@@ -69,7 +69,7 @@ The CafeHub frontend has completed its architecture refactor, full OpenAPI 3.1.1
 | ID | Priority | Feature | Root Cause Type | Blocks Production Workflow? |
 |---|---|---|---|---|
 | **BE-03** | **Medium** | Public Password Recovery (`/forgot-password`) | Missing API workflow | **Partial** — Users cannot reset forgotten passwords without manual Owner/Admin action |
-| **BE-06** | **Medium** | Najma Manager QA Account | DB account state / configuration | **Partial** — Blocks QA testing of Manager role on `demo-nagma` (`demo-qamar` Manager works) |
+| **BE-06** | **Medium** | Najma Manager & Captain QA Accounts | DB account state / credentials | **Partial** — Blocks QA testing of Manager & Captain roles on `demo-nagma` (all 6 `demo-qamar` accounts work) |
 | **BE-04** | **Low** | Tenant In-App Notifications (`/owner/notifications`) | Missing API endpoint | **No** — Non-blocking UX feature; empty state shown |
 | **BE-07** | **Low** | Multi-Branch "All Branches" Queries | API design constraint (`BranchId` required on 9 GETs) | **No** — Frontend aggregates client-side via parallel requests, creating N× fan-out |
 | **BE-08** | **Low** | Legacy Swagger JSON Route | Tooling / route alias | **No** — Workaround exists via `/openapi/v1.json` |
@@ -182,18 +182,21 @@ The CafeHub frontend has completed its architecture refactor, full OpenAPI 3.1.1
 
 ---
 
-### BE-06 — Inactive Najma Manager Account (`manager@demo-nagma.test`)
+### BE-06 — Najma Manager & Captain Accounts Return `401` (`demo-nagma`)
 - **Priority:** Medium
-- **Affected Feature:** Authentication / Manager Role QA (`demo-nagma`)
+- **Affected Feature:** Authentication / Manager & Captain Role QA (`demo-nagma`)
 - **Endpoint:** `POST /t/demo-nagma/api/v1/auth/login`
-- **Actual Behavior:** During the prior live 12-account Edge QA run (`2026-12-24`), `manager@demo-nagma.test` returned HTTP **`401 Auth.InvalidCredentials`** and appeared as inactive (`غير نشط`) in Najma's staff directory. (`manager@demo-qamar.test` logged in `200 OK`.)
-- **Expected Behavior:** Clarify whether `manager@demo-nagma.test` is intentionally seeded inactive (to test deactivated-account login rejection) or should be active for 12-account QA parity.
-- **Verified Evidence:** Prior live Edge QA (`docs/qa/EDGE_12_ACCOUNT_TEST_REPORT.md`). Not re-tested interactively in this pass because no password was entered in Edge. **No production account mutation was attempted.**
-- **Root Cause Classification:** Database Account State / Seed Configuration.
-- **Exact Change Requested:** Confirm intended status. If meant to be active, reactivate `manager@demo-nagma.test` on the backend; if meant to test inactive login, document it officially in the QA test account matrix.
-- **Acceptance Criteria:** Explicit confirmation or reactivation so QA can verify Manager role routing/permissions on both cafés.
+- **Actual Behavior:** During live 12-account Edge QA (`2026-12-25`, `Edg/159.0.4402.78`), **10/12** accounts logged in `200 OK`, while both of these `demo-nagma` accounts returned HTTP **`401 Auth.InvalidCredentials`**:
+  - `manager@demo-nagma.test` (`traceId: 40001380-3803-7000-b63f-84710c7967bb`, `correlationId: cabb5b4c242c4d65bc17fd042b2cd05b`) — appeared inactive (`غير نشط`) in Najma's staff directory in prior QA.
+  - `captain@demo-nagma.test` (`traceId: 400014a9-1005-1b00-b63f-84710c7967bb`, `correlationId: 151bcf11a955406fab4df90c9af106d5`) — **newly observed** returning `401` with the shared QA password (failed twice across two independent login runs).
+  - By contrast, all 6 `demo-qamar` accounts (including Manager and Captain) logged in `200 OK`.
+- **Expected Behavior:** Clarify whether `manager@demo-nagma.test` and `captain@demo-nagma.test` are intentionally inactive/rotated (for negative testing) or should match the shared QA password and active status for 12-account parity.
+- **Verified Evidence:** Live Edge 12-account run (`2026-12-25T01:18:37Z` and retry at `01:20Z`). **No production account mutation was attempted.**
+- **Root Cause Classification:** Database Account State / Password Seed Configuration.
+- **Exact Change Requested:** Confirm intended status and credentials for both `manager@demo-nagma.test` and `captain@demo-nagma.test`. Reactivate/reset if 12-account QA parity is intended.
+- **Acceptance Criteria:** Explicit confirmation or reactivation/reset so QA can verify Manager and Captain role routing/permissions on both cafés.
 - **Suggested Backend Regression Test:** Seed summary test asserting expected active/inactive status of all 12 QA accounts.
-- **Blocks Production:** **Partial** (QA parity blocker only; `demo-qamar` Manager works).
+- **Blocks Production:** **Partial** (QA parity blocker only; `demo-qamar` Manager and Captain both work).
 
 ---
 
@@ -238,7 +241,7 @@ The CafeHub frontend has completed its architecture refactor, full OpenAPI 3.1.1
 | `GET /api/v1/admin/onboarding-requests` | Missing `tenantId` in items | `tenantId: uuid \| null` included once approved |
 | `GET /api/v1/admin/onboarding-requests/{id}` | Missing `tenantId` in detail | `tenantId: uuid \| null` included once approved |
 | `GET /t/demo-nagma/api/v1/subscription` | `401` unauth; `404 Subscription.NotFound` auth (prior QA) | `200 OK` with seeded subscription overview |
-| `POST /t/demo-nagma/api/v1/auth/login` (`manager@demo-nagma.test`) | `401 Auth.InvalidCredentials` (inactive) | Clarified QA state (active or documented negative test) |
+| `POST /t/demo-nagma/api/v1/auth/login` (`manager@` & `captain@demo-nagma.test`) | `401 Auth.InvalidCredentials` | Clarified QA state (active/matching password or documented negative test) |
 | Public Forgot-Password | No endpoint exists | Secure non-enumerating request + confirm reset (**PROPOSAL**) |
 | `GET /t/{slug}/api/v1/notifications` | HTTP `404` / absent | Paginated tenant notifications feed (**PROPOSAL**) |
 | `GET /t/{slug}/api/v1/{orders,bills,payments}` (no `BranchId`) | `BranchId` required by contract | Optional `branchId` scoped to authorized branches (**PROPOSAL**) |
@@ -296,6 +299,7 @@ The CafeHub frontend has completed its architecture refactor, full OpenAPI 3.1.1
 - `demo-nagma`: Missing active subscription record + subscription history rows (`404 Subscription.NotFound`).
 - `demo-qamar`: Missing active subscription record + subscription history rows (`404 Subscription.NotFound`).
 - `manager@demo-nagma.test`: Marked inactive (`غير نشط`) in Najma staff directory — confirm intended QA state.
+- `captain@demo-nagma.test`: Returned `401 Auth.InvalidCredentials` twice during live `2026-12-25` QA with the shared password — confirm active status and password hash.
 - **Note on Dashboard `source: "rules"`:** `GET /t/{slug}/api/v1/insights` returns deterministic rule-based insights (`source: "rules"`). This is working cleanly (not a defect). Frontend now accurately labels it **"Rules-based business insights"** unless `source` indicates AI/LLM.
 
 ---
@@ -380,7 +384,7 @@ Once the backend ships **BE-01**, **BE-02**, and **BE-05**:
 - [ ] **BE-01:** Add paginated `GET /api/v1/admin/tenants` (Admin-only) and publish in `/openapi/v1.json`
 - [ ] **BE-02:** Add nullable `tenantId` (`uuid | null`) to `OnboardingRequestListItem` and `OnboardingRequestDetail`
 - [ ] **BE-05:** Seed active subscription + history records for `demo-nagma` and `demo-qamar`
-- [ ] **BE-06:** Confirm intended active/inactive state of `manager@demo-nagma.test` (reactivate if QA parity is desired)
+- [ ] **BE-06:** Confirm intended active/inactive state and credentials of `manager@demo-nagma.test` and `captain@demo-nagma.test`
 - [ ] **BE-07:** Confirm plan for optional `BranchId` / all-branch aggregation on the 9 endpoints listed above
 - [ ] **BE-03:** Implement or formally defer public forgot/reset-password workflow
 - [ ] **BE-04:** Implement or formally defer `GET /t/{slug}/api/v1/notifications`

@@ -87,3 +87,30 @@
 - Authenticated workflows for the 12 demo accounts and Platform Admin were **not** executed in this pass because no passwords were provided (per security policy, passwords must be entered directly by the user in Edge).
 - Notice on **T02**: password toggle button matched selector logic inside the automated script and returned `"password"` after click-twice/first-button match; visual inspection was not substituted by screenshot capture.
 - No real payments, refunds, orders, or production database writes were executed.
+
+---
+
+## 5. Follow-Up Live 12-Account Authenticated Run (`2026-12-25T01:18–01:20Z`)
+
+- **Browser:** Real visible Microsoft Edge `Edg/159.0.4402.78` with isolated QA profile and CDP inspection.
+- **Secrets Policy:** Shared password was injected strictly via ephemeral process environment variable and never written to disk, git, logs, or reports.
+- **Login Results:** **10 / 12** accounts returned HTTP `200 OK`; **2 / 12** returned HTTP `401 Auth.InvalidCredentials`:
+  - `demo-nagma` Owner (`200` → `/owner`), Cashier (`200` → `/staff`), Barista (`200` → `/staff/kitchen`), Head Barista (`200` → `/staff/kitchen`)
+  - `demo-nagma` **Manager** (`401 Auth.InvalidCredentials`, `traceId: 40001380-3803-7000-b63f-84710c7967bb`)
+  - `demo-nagma` **Captain** (`401 Auth.InvalidCredentials`, failed twice, `traceId: 400014a9-1005-1b00-b63f-84710c7967bb`)
+  - `demo-qamar` Owner (`200` → `/owner`), Manager (`200` → `/owner`, scoped to assigned `branchId`), Captain (`200` → `/staff`), Cashier (`200` → `/staff`), Barista (`200` → `/staff/kitchen`), Head Barista (`200` → `/staff/kitchen`)
+- **Deep Owner Checks (`demo-nagma` & `demo-qamar`):**
+  - `/owner` (`AUD-08`, `AUD-10`): **PASS** — `hasRulesLabel: true`, `hasAiLabel: false`, `cafe-profile.timezone = "UTC"`, 0 console errors, 0 broken images.
+  - `/owner/inventory` (`AUD-02`): **PASS** — 4 tabs (`الأصناف`, `الأرصدة`, `التنبيهات (9)`, `الحركات`), expiry toggle present, strict unit dropdown (`Kg`, `G`, `L`, `Ml`, `Piece`, `Pack`), 0 failed calls.
+  - `/owner/menu` (`AUD-07`): **PASS** — add product dialog includes `Kind`, `Caffeine`, `Ingredients`, `Sizes & prices`, 0 failed calls.
+  - `/owner/payments` (`AUD-05`): **PASS** — multi-branch aggregation with branch labels, 0 failed calls.
+  - `/owner/tables` (`AUD-05`): **PASS** — explicit branch selection prompt (`showsBranchPrompt: true`), 0 failed calls.
+  - `/owner/subscription` (`AUD-06`): **Empty State PASS / Data BLOCKED** — `GET /subscription` and `/subscription/history` return `404 Subscription.NotFound` on both cafés; UI renders clean empty state.
+  - `/owner/reports`, `/owner/insights`, `/owner/notifications`: **PASS** — 0 failed calls, 0 console errors, 0 broken images.
+- **Live Guest QR Check (`demo-qamar` real table code):**
+  - `GET /t/demo-qamar/api/v1/guest/qr/aVej5tGkVwLwo3qgk0ikrA` → **`200 OK`**
+  - `GET /t/demo-qamar/api/v1/guest/qr/aVej5tGkVwLwo3qgk0ikrA/menu` → **`200 OK`**
+  - Rendered `"قهوة قمر"` menu with `Large / Medium / Small` prices, 0 broken images, 0 overflow, 0 failed calls (no order submitted).
+- **Frontend Fixes Applied After This Run:**
+  - `FE-01` fixed in `src/features/admin/components/AdminLayout.tsx`.
+  - `FE-02` fixed in `src/features/guest/pages/GuestMenuPage.tsx`.

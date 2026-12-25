@@ -26,12 +26,13 @@
 ### Backend Blockers (Ready for Handoff)
 See full English handoff: **`docs/qa/CAFEHUB_BACKEND_BLOCKERS_HANDOFF.md`**
 - **High (3):** `BE-01` (missing `GET /api/v1/admin/tenants`), `BE-02` (missing `tenantId` in onboarding DTOs), `BE-05` (missing seeded demo subscriptions → `Subscription.NotFound`).
-- **Medium (2):** `BE-03` (missing public forgot/reset-password flow), `BE-06` (`manager@demo-nagma.test` inactive).
+- **Medium (2):** `BE-03` (missing public forgot/reset-password flow), `BE-06` (`manager@demo-nagma.test` and `captain@demo-nagma.test` return `401 Auth.InvalidCredentials`).
 - **Low (3):** `BE-04` (missing tenant notifications endpoint), `BE-07` (9 endpoints requiring `BranchId`), `BE-08` (legacy `/swagger/v1/swagger.json` returns `404`).
 
-### Minor Frontend Issues Discovered Live (Non-Blocking)
-- **`FE-01` (Low):** `src/features/admin/components/AdminLayout.tsx:18` runs `useAdminOnboardingRequestsQuery(isApi)` outside `<RoleGate allow={["super_admin"]}>`, firing one unauthenticated `401` on `/admin/*` before showing the login prompt. Fix: move query into a child component inside `<RoleGate>` (or gate `enabled` on `hasAdminSession()`).
-- **`FE-02` (Low):** `GuestMenuPage` fires `/guest/qr/{code}/menu` in parallel with `/guest/qr/{code}` even when the QR code is invalid, causing a second expected `404`. Fix: optionally gate `/menu` on QR context succeeding (minor optimization).
+### Minor Frontend Issues Discovered Live (Now Fixed Locally — Ready to Push)
+- **`FE-01` (Fixed):** `src/features/admin/components/AdminLayout.tsx` — moved `useAdminOnboardingRequestsQuery(isApi)` into `AdminLayoutContent` rendered strictly inside `<RoleGate allow={["super_admin"]}>`, preventing unauthenticated `401` calls on `/admin/*`.
+- **`FE-02` (Fixed):** `src/features/guest/pages/GuestMenuPage.tsx` — gated `useGuestQrMenuQuery` on `ctxQ.isSuccess` (and updated retry handler) so invalid QR codes do not trigger a duplicate `404` on `/menu`.
+- **Minor Observation:** Browser View Transitions throw `InvalidStateError: Transition was aborted because of invalid state. Document hidden` only when a tab is hidden mid-navigation.
 
 ---
 

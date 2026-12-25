@@ -38,7 +38,7 @@ function ApiGuestMenu({ tableId, cafeSlug }: { tableId: string; cafeSlug?: strin
   const routeSlug = cafeSlug && isValidTenantSlug(cafeSlug) ? cafeSlug.trim().toLowerCase() : null;
   const slug = routeSlug ?? getActiveTenantSlug();
   const ctxQ = useGuestQrContextQuery(slug, tableId, Boolean(slug));
-  const menuQ = useGuestQrMenuQuery(slug, tableId, Boolean(slug));
+  const menuQ = useGuestQrMenuQuery(slug, tableId, Boolean(slug) && ctxQ.isSuccess);
   const createOrderMut = useGuestCreateOrderMutation(slug ?? "");
   const [apiCart, setApiCart] = useState<Record<string, { qty: number; sizeId: string; price: number }>>({});
   const [guestName, setGuestName] = useState("");
@@ -131,7 +131,7 @@ function ApiGuestMenu({ tableId, cafeSlug }: { tableId: string; cafeSlug?: strin
           onRetry={() => {
             if (!slug) return;
             void ctxQ.refetch();
-            void menuQ.refetch();
+            if (ctxQ.isSuccess) void menuQ.refetch();
           }}
         />
       </div>
