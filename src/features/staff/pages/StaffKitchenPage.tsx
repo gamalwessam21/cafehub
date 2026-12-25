@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { BellRing, CheckCheck, Play, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
+import { BellRing, CheckCheck, ChefHat, Eye, Play, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/shared/components/layouts/PageHeader";
 import { EmptyState } from "@/shared/components/ui/EmptyState";
 import { StatusBadge } from "@/shared/components/ui/StatusBadge";
+import { ApiOrderDetailSheet } from "@/components/orders/ApiOrderDetailSheet";
 import { useStaffScope } from "../hooks/scope";
 import { useNewOrderAlert } from "../hooks/useNewOrderAlert";
 import { Button } from "@/shared/components/ui/button";
@@ -11,7 +12,6 @@ import { useI18n } from "@/i18n";
 import { demo } from "@/state/demo/store";
 import type { Order, OrderItem, Station } from "@/state/demo/types";
 import { cn } from "@/shared/utils/cn";
-import { ChefHat } from "lucide-react";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
@@ -35,12 +35,13 @@ export function StaffKitchenPage() {
 }
 
 function ApiStaffKitchen() {
-  const { t, lang } = useI18n();
+  const { t, lang, relative } = useI18n();
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
   const meBranchId = meQ.data?.branchId ?? null;
   const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canDecide = hasTenantPermission(meQ.data, "orders.accept") || hasTenantPermission(meQ.data, "orders.reject") || meQ.data?.userKind === "Owner";
   const branchesQ = useTenantBranchesQuery(slug, !meBranchId && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
@@ -48,6 +49,7 @@ function ApiStaffKitchen() {
     [meBranchId, branchFilter, branches],
   );
   const ordersQ = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, Boolean(apiBranchId));
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   const errMsg = !slug
     ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
@@ -58,23 +60,68 @@ function ApiStaffKitchen() {
         : ordersQ.isError
           ? t("Failed to load kitchen queue.", "تعذر تحميل طلبات المطبخ.")
           : null;
-  const apiOrders = (ordersQ.data?.items ?? []).map(adaptApiOrderFeedItem);
+  const apiOrders = useMemo(() => (ordersQ.data?.items ?? []).map(adaptApiOrderFeedItem), [ordersQ.data?.items]);
+
   return (
     <>
-      <PageHeader title={t("Kitchen display", "شاشة المطبخ")} description={t("Live kitchen orders from CafeHub backend.", "طلبات المطبخ المباشرة من خادم CafeHub.")} />
+      <PageHeader
+        title={t("Kitchen display", "شاشة المطبخ")}
+        description={t("Live tickets with item details. Tap any ticket to inspect the full order.", "تذاكر المطبخ المباشرة مع تفاصيل الأصناف. اضغط على أي تذكرة لعرض الطلب كاملًا.")}
+      />
       <ApiStatusBanner
         isLoading={(!meBranchId && branchesQ.isLoading) || (Boolean(apiBranchId) && ordersQ.isLoading)}
         errorMessage={errMsg}
         onRetry={() => void (apiBranchId ? ordersQ.refetch() : branchesQ.refetch())}
       />
-      <div className="surface-card divide-y">
-        {apiOrders.map((o) => (
-          <div key={o.id} className="flex items-center justify-between px-4 py-3 text-sm">
-            <span className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""}</span>
-            <StatusBadge status={o.status} />
-          </div>
-        ))}
-      </div>
+      {!ordersQ.isLoading && !ordersQ.isError && apiOrders.length === 0 ? (
+        <EmptyState icon={ChefHat} title={t("All caught up", "لا توجد تذاكر")} description={t("Orders appear here as soon as they arrive.", "تظهر الطلبات هنا فور وصولها.")} />
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {apiOrders.map((o) => (
+            <li key={o.id} className="surface-card flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between bg-tint px-4 py-3">
+                <div>
+                  <p className="text-base font-bold">
+                    {o.tableNumber ? `${t("Table", "طاولة")} ${o.tableNumber}` : o.serviceType}
+                  </p>
+                  <p className="num text-xs text-muted-foreground">
+                    #{o.number}{o.customerName ? ` · ${o.customerName}` : ""} · {relative(o.submittedAt)}
+                  </p>
+                </div>
+                <StatusBadge status={o.status} />
+              </div>
+              <ul className="flex-1 divide-y text-sm">
+                {o.items.map((line, idx) => (
+                  <li key={`${line.productName}-${idx}`} className="flex items-start gap-2.5 px-4 py-2.5">
+                    <span className="num grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
+                      {line.quantity}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold">{line.productName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {line.sizeName}
+                        {line.addonNames.length > 0 ? ` · + ${line.addonNames.join(" · ")}` : ""}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="border-t p-2.5">
+                <Button size="sm" variant="outline" className="w-full" onClick={() => setSelectedOrderId(o.id)}>
+                  <Eye className="size-4" />
+                  {t("View order", "عرض الطلب")}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ApiOrderDetailSheet
+        slug={slug}
+        orderId={selectedOrderId}
+        onOpenChange={(open) => !open && setSelectedOrderId(null)}
+        canDecide={canDecide}
+      />
     </>
   );
 }

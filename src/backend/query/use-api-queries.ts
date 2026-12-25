@@ -16,7 +16,7 @@ import { getOnboardingRequestsByIdStatus } from "../modules/onboarding.service";
 import { getMe } from "../modules/tenant-auth.service";
 import { getCafeProfile, getDashboard, getDashboardLeakage, getInsights, getSubscription, getSubscriptionHistory } from "../modules/tenant-profile.service";
 import { getBranches } from "../modules/branches.service";
-import { getOrders, getBills, getPayments } from "../modules/orders.service";
+import { getOrders, getOrdersByOrderId, getBills, getBillsByBillId, getBillsByBillIdReceipt, getPayments } from "../modules/orders.service";
 import { getMenuProducts, getMenuCategories, getMenuImports } from "../modules/menu.service";
 import { getBranchesByBranchIdTables } from "../modules/tables.service";
 import { getInventory, getInventoryAlerts, getInventoryMovements, getInventoryStock } from "../modules/inventory.service";
@@ -312,12 +312,39 @@ export function useTenantStaffQuery(slug: string | null, enabled = true) {
   });
 }
 
+export function useTenantOrderDetailQuery(slug: string | null, orderId: string | null, enabled = true) {
+  const isApi = resolveDomainSource("owner") === "api" || resolveDomainSource("staff") === "api";
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "orders", "detail", orderId ?? ""),
+    queryFn: ({ signal }) => getOrdersByOrderId(slug!, orderId!, signal),
+    enabled: isApi && enabled && !!slug && !!orderId,
+  });
+}
+
 export function useTenantBillsQuery(slug: string | null, branchId?: string | null, enabled = true) {
   const isApi = resolveDomainSource("staff") === "api";
   return useQuery({
     queryKey: queryKeys.tenant.domain(slug ?? "", "bills", branchId ?? ""),
     queryFn: ({ signal }) => getBills(slug!, { BranchId: branchId! }, signal),
     enabled: isApi && enabled && !!slug && Boolean(branchId),
+  });
+}
+
+export function useTenantBillDetailQuery(slug: string | null, billId: string | null, enabled = true) {
+  const isApi = resolveDomainSource("staff") === "api" || resolveDomainSource("owner") === "api";
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "bills", "detail", billId ?? ""),
+    queryFn: ({ signal }) => getBillsByBillId(slug!, billId!, signal),
+    enabled: isApi && enabled && !!slug && !!billId,
+  });
+}
+
+export function useTenantBillReceiptQuery(slug: string | null, billId: string | null, enabled = true) {
+  const isApi = resolveDomainSource("staff") === "api" || resolveDomainSource("owner") === "api";
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "bills", "receipt", billId ?? ""),
+    queryFn: ({ signal }) => getBillsByBillIdReceipt(slug!, billId!, signal),
+    enabled: isApi && enabled && !!slug && !!billId,
   });
 }
 

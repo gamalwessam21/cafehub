@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { BellRing, Check, ConciergeBell, PlusCircle, Volume2, VolumeX, Wifi } from "lucide-react";
+import { BellRing, Check, ConciergeBell, Eye, PlusCircle, Volume2, VolumeX, Wifi, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/shared/components/layouts/PageHeader";
 import { StatusBadge } from "@/shared/components/ui/StatusBadge";
+import { SearchInput } from "@/shared/components/ui/SearchInput";
 import { OrderDetailSheet } from "@/components/orders/OrderDetail";
+import { ApiOrderDetailSheet } from "@/components/orders/ApiOrderDetailSheet";
 import { useNewOrderAlert } from "../hooks/useNewOrderAlert";
 import { Button } from "@/shared/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select";
 import { useI18n } from "@/i18n";
 import { demo } from "@/state/demo/store";
 import { billSummary } from "@/state/demo/selectors";
@@ -43,6 +46,8 @@ function ApiStaffDashboard() {
   const meQ = useTenantMeQuery(slug, true);
   const meBranchId = meQ.data?.branchId ?? null;
   const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canDecide = hasTenantPermission(meQ.data, "orders.accept") || hasTenantPermission(meQ.data, "orders.reject") || meQ.data?.userKind === "Owner";
+  const canCreateOrder = hasTenantPermission(meQ.data, "orders.create") || hasTenantPermission(meQ.data, "orders.assisted") || meQ.data?.userKind === "Owner";
   const branchesQ = useTenantBranchesQuery(slug, !meBranchId && canReadBranches);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
@@ -51,6 +56,9 @@ function ApiStaffDashboard() {
   );
   const ordersQuery = useTenantOrdersQuery(slug, { BranchId: apiBranchId }, Boolean(apiBranchId));
   const acceptMut = useAcceptOrderMutation(slug ?? "");
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const noBranchYet = !branchesQ.isLoading && !meQ.isLoading && !branchesQ.isError && !apiBranchId;
   const errMsg = !slug
@@ -62,52 +70,121 @@ function ApiStaffDashboard() {
         : ordersQuery.isError
           ? t("Failed to load orders.", "تعذر تحميل الطلبات.")
           : null;
-  const apiOrders = (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem);
+  const allOrders = useMemo(() => (ordersQuery.data?.items ?? []).map(adaptApiOrderFeedItem), [ordersQuery.data?.items]);
+  const statuses = useMemo(() => Array.from(new Set(allOrders.map((o) => o.status).filter(Boolean))), [allOrders]);
+  const apiOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allOrders.filter((o) => {
+      if (statusFilter !== "all" && o.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${o.number} ${o.tableNumber ?? ""} ${o.customerName} ${o.items.map((l) => l.productName).join(" ")}`.toLowerCase().includes(q);
+    });
+  }, [allOrders, search, statusFilter]);
+
   return (
     <>
-      <PageHeader title={t("Live orders", "الطلبات المباشرة")} description={t("Live orders synced from CafeHub backend.", "الطلبات المباشرة المتزامنة مع خادم CafeHub.")} />
+      <PageHeader
+        title={t("Live orders", "الطلبات المباشرة")}
+        description={t("Tap any order to inspect items, status, and available actions.", "اضغط على أي طلب لعرض الأصناف والحالة والإجراءات المتاحة.")}
+        actions={
+          canCreateOrder ? (
+            <Button asChild>
+              <Link to="/staff/new-order">
+                <PlusCircle />
+                {t("Assisted order", "طلب لعميل")}
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
       <ApiStatusBanner
         isLoading={(!meBranchId && branchesQ.isLoading) || (Boolean(apiBranchId) && ordersQuery.isLoading)}
         errorMessage={errMsg}
         onRetry={() => void (apiBranchId ? ordersQuery.refetch() : branchesQ.refetch())}
       />
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder={t("Search #, table, guest, or item…", "ابحث برقم أو طاولة أو ضيف أو صنف…")}
+          className="sm:max-w-xs"
+        />
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="sm:w-44">
+            <SelectValue placeholder={t("All statuses", "كل الحالات")} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("All statuses", "كل الحالات")}</SelectItem>
+            {statuses.map((st) => <SelectItem key={st} value={st}>{st}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
       {noBranchYet ? (
         <div className="surface-card p-8 text-center text-sm text-muted-foreground">
           {t("No branch assigned yet.", "لا يوجد فرع مخصص بعد.")}
         </div>
+      ) : !ordersQuery.isLoading && !ordersQuery.isError && apiOrders.length === 0 ? (
+        <div className="surface-card p-8 text-center text-sm text-muted-foreground">
+          {t("No orders found.", "لا توجد طلبات.")}
+        </div>
       ) : (
         <div className="surface-card divide-y">
-        {apiOrders.map((o) => (
-          <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-            <div className="space-y-0.5">
-              <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""} · <span className="num">{money(o.totalAmount)}</span></p>
-              <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
-              {o.items.length > 0 && (
-                <p className="text-xs text-muted-foreground">{o.items.map((line) => `${line.quantity}× ${line.productName}${line.sizeName ? ` (${line.sizeName})` : ""}`).join(" · ")}</p>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <StatusBadge status={o.status} />
-              {slug && /pending/i.test(o.status) && (
-                <Button
-                  size="sm"
-                  disabled={acceptMut.isPending}
-                  onClick={() =>
-                    acceptMut.mutate(o.id, {
-                      onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
-                      onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
-                    })
-                  }
-                >
-                  <Check />
-                  {t("Accept", "قبول")}
+          {apiOrders.map((o) => (
+            <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm transition-colors hover:bg-muted/40">
+              <button
+                type="button"
+                className="min-w-0 flex-1 space-y-0.5 text-start"
+                onClick={() => setSelectedOrderId(o.id)}
+              >
+                <p className="font-semibold">#{o.number} {o.tableNumber ? `· ${t("Table", "طاولة")} ${o.tableNumber}` : ""} · <span className="num">{money(o.totalAmount)}</span></p>
+                <p className="text-xs text-muted-foreground">{o.customerName || o.serviceType} · {relative(o.submittedAt)}</p>
+                {o.items.length > 0 && (
+                  <p className="truncate text-xs text-muted-foreground">{o.items.map((line) => `${line.quantity}× ${line.productName}${line.sizeName ? ` (${line.sizeName})` : ""}`).join(" · ")}</p>
+                )}
+              </button>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={o.status} />
+                <Button size="sm" variant="outline" onClick={() => setSelectedOrderId(o.id)}>
+                  <Eye className="size-4" />
+                  {t("Details", "التفاصيل")}
                 </Button>
-              )}
+                {slug && canDecide && /pending/i.test(o.status) && (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={acceptMut.isPending}
+                      onClick={() =>
+                        acceptMut.mutate(o.id, {
+                          onSuccess: () => toast.success(t("Order accepted", "تم قبول الطلب")),
+                          onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Accept failed", "فشل قبول الطلب")),
+                        })
+                      }
+                    >
+                      <Check />
+                      {t("Accept", "قبول")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => setSelectedOrderId(o.id)}
+                    >
+                      <X />
+                      {t("Reject", "رفض")}
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
         </div>
       )}
+      <ApiOrderDetailSheet
+        slug={slug}
+        orderId={selectedOrderId}
+        onOpenChange={(open) => !open && setSelectedOrderId(null)}
+        showNewOrderLink
+        canDecide={canDecide}
+      />
     </>
   );
 }
