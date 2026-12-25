@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Copy, ExternalLink, Pencil, Plus, Printer, QrCode as QrIcon, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -23,48 +23,110 @@ import { randomCode } from "@/state/demo/util";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import { hasTenantPermission, resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
 import { useTenantBranchesQuery, useTenantMeQuery, useTenantTablesQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerTablesPage() {
-  const { t, L, num, lang } = useI18n();
-  const { data, cafe, branches, branchId } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
-  const slug = getActiveTenantSlug();
-  const [branchFilter] = useSelectedBranchFilter(slug);
-  const meQ = useTenantMeQuery(slug, isApi);
-  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
-  const branchesQ = useTenantBranchesQuery(slug, isApi && !meQ.data?.branchId && canReadBranches);
-  const activeBranchId =
-    meQ.data?.branchId ?? resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []) ?? null;
-  const tablesQ = useTenantTablesQuery(slug, activeBranchId, isApi && !!activeBranchId);
+  if (isApi) return <ApiOwnerTables />;
+  return <DemoOwnerTables />;
+}
 
-  if (isApi) {
-    const anyErr = branchesQ.error ?? tablesQ.error;
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : anyErr instanceof ApiError
-        ? anyErr.toUserMessage(lang)
-        : anyErr
-          ? t("Failed to load tables.", "تعذر تحميل الطاولات.")
-          : null;
-    const apiTables = tablesQ.data?.items ?? [];
-    return (
-      <>
-        <PageHeader title={t("Tables & QR codes", "الطاولات وأكواد QR")} description={t("Live tables synced from CafeHub backend.", "الطاولات المباشرة المتزامنة مع خادم CafeHub.")} />
-        <ApiStatusBanner isLoading={branchesQ.isLoading || tablesQ.isLoading} errorMessage={errMsg} onRetry={() => { void branchesQ.refetch(); void tablesQ.refetch(); }} />
-        <div className="surface-card divide-y">
-          {apiTables.map((tb) => (
-            <div key={tb.id} className="flex items-center justify-between px-4 py-3 text-sm">
-              <span className="font-semibold">{t("Table", "طاولة")} {tb.label ?? tb.number}</span>
-              <StatusBadge status={String(tb.status)} />
-            </div>
-          ))}
-        </div>
-      </>
-    );
-  }
+function ApiOwnerTables() {
+  const { t, lang, num } = useI18n();
+  const slug = getActiveTenantSlug();
+  const [branchFilter, setBranchFilter] = useSelectedBranchFilter(slug);
+  const meQ = useTenantMeQuery(slug, true);
+  const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const branchesQ = useTenantBranchesQuery(slug, !meQ.data?.branchId && canReadBranches);
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+
+  // Never silently pick branch #1 when multiple branches exist and "All" is selected.
+  const activeBranchId = useMemo(() => {
+    if (meQ.data?.branchId) return meQ.data.branchId;
+    const explicit = resolveOptionalBranchId(branchFilter, branches);
+    if (explicit) return explicit;
+    return branches.length === 1 ? branches[0].id : null;
+  }, [meQ.data?.branchId, branchFilter, branches]);
+
+  const tablesQ = useTenantTablesQuery(slug, activeBranchId, Boolean(activeBranchId));
+  const anyErr = branchesQ.error ?? tablesQ.error;
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : anyErr instanceof ApiError
+      ? anyErr.toUserMessage(lang)
+      : anyErr
+        ? t("Failed to load tables.", "تعذر تحميل الطاولات.")
+        : null;
+  const apiTables = tablesQ.data?.items ?? [];
+  const needsBranchChoice = !branchesQ.isLoading && !branchesQ.isError && !activeBranchId && branches.length > 1;
+  const branchLabel = activeBranchId ? (branches.find((b) => b.id === activeBranchId)?.name ?? activeBranchId) : null;
+
+  return (
+    <>
+      <PageHeader
+        title={t("Tables & QR codes", "الطاولات وأكواد QR")}
+        description={t("Live tables synced from CafeHub backend per branch.", "الطاولات المباشرة المتزامنة مع خادم CafeHub لكل فرع.")}
+        actions={
+          !meQ.data?.branchId && branches.length > 1 ? (
+            <Select value={activeBranchId ?? ""} onValueChange={(v) => setBranchFilter(v)}>
+              <SelectTrigger className="w-52">
+                <SelectValue placeholder={t("Select a branch", "اختر فرعًا")} />
+              </SelectTrigger>
+              <SelectContent>
+                {branches.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : undefined
+        }
+      />
+
+      <ApiStatusBanner
+        isLoading={branchesQ.isLoading || (Boolean(activeBranchId) && tablesQ.isLoading)}
+        errorMessage={errMsg}
+        onRetry={() => void (activeBranchId ? tablesQ.refetch() : branchesQ.refetch())}
+      />
+
+      {needsBranchChoice ? (
+        <EmptyState
+          icon={QrIcon}
+          title={t("Select a branch to view tables", "اختر فرعًا لعرض الطاولات")}
+          description={t("Tables are managed per branch. Choose a specific branch above instead of showing only the first branch.", "تُدار الطاولات لكل فرع. اختر فرعًا محددًا من القائمة أعلاه بدل عرض الفرع الأول فقط.")}
+        />
+      ) : !branchesQ.isLoading && !tablesQ.isLoading && !anyErr && activeBranchId && apiTables.length === 0 ? (
+        <EmptyState icon={QrIcon} title={t("No tables found for this branch", "لا توجد طاولات في هذا الفرع")} />
+      ) : apiTables.length > 0 ? (
+        <>
+          {branchLabel && (
+            <p className="mb-3 text-sm text-muted-foreground">
+              {branchLabel} · <span className="num">{num(apiTables.length)}</span> {t("tables", "طاولة")}
+            </p>
+          )}
+          <div className="surface-card divide-y">
+            {apiTables.map((tb) => (
+              <div key={tb.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div>
+                  <span className="font-semibold">{t("Table", "طاولة")} {tb.label ?? tb.number}</span>
+                  {"area" in tb && tb.area ? (
+                    <span className="ms-2 text-xs text-muted-foreground">{String(tb.area)}</span>
+                  ) : null}
+                </div>
+                <StatusBadge status={String(tb.status).toLowerCase()} label={String(tb.status)} />
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function DemoOwnerTables() {
+  const { t, L, num } = useI18n();
+  const { data, cafe, branches, branchId } = useOwnerScope();
   const [br, setBr] = useState(branchId ?? branches[0]?.id ?? "");
   const activeBranch = branchId ?? br;
   const tables = data.tables.filter((x) => x.branchId === activeBranch).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
@@ -126,7 +188,7 @@ export function OwnerTablesPage() {
               <Button variant="ghost" onClick={() => setReissue(qr)}><RefreshCw />{t("Reissue QR", "إعادة إصدار")}</Button>
               <div className="flex gap-2">
                 <Button variant="outline" asChild><Link to="/t/$tableId" params={{ tableId: qr.id }} search={{ v: qr.qrToken }} target="_blank"><ExternalLink />{t("Open", "فتح")}</Link></Button>
-                <Button onClick={() => { const svg = qrRef.current?.querySelector("svg")?.outerHTML ?? ""; printQrSheet([{ title: `${t("Table", "طاولة")} ${qr.label}`, subtitle: `${L(cafe.name)} · ${t("Scan to order", "امسح للطلب")}`, svg }], L(cafe.name)) || toast.error(t("Allow pop-ups to print.", "اسمح بالنوافذ المنبثقة للطباعة.")); }}><Printer />{t("Print", "طباعة")}</Button>
+                <Button onClick={() => { const svg = qrRef.current?.querySelector("svg")?.outerHTML ?? ""; if (!printQrSheet([{ title: `${t("Table", "طاولة")} ${qr.label}`, subtitle: `${L(cafe.name)} · ${t("Scan to order", "امسح للطلب")}`, svg }], L(cafe.name))) toast.error(t("Allow pop-ups to print.", "اسمح بالنوافذ المنبثقة للطباعة.")); }}><Printer />{t("Print", "طباعة")}</Button>
               </div>
             </DialogFooter>
           </>)}

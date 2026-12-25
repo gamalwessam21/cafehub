@@ -57,13 +57,14 @@ function ApiDashboard() {
   const { t, lang, money, num, pct, dayMonth, hourLabel, time } = useI18n();
   const slug = getActiveTenantSlug();
   const { key, setKey, range, custom, setCustom, refresh } = useRange("7d", "owner-dashboard-range");
-  const apiRange = useMemo(() => toApiDateRange(range), [range]);
   const [branchFilter, setBranchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
   const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
   const canReadProfile = hasTenantPermission(meQ.data, "cafe-profile.manage");
   const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
   const profileQ = useTenantCafeProfileQuery(slug, canReadProfile);
+  const cafeTimezone = profileQ.data?.timezone;
+  const apiRange = useMemo(() => toApiDateRange(range, cafeTimezone), [range, cafeTimezone]);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branches),
@@ -144,7 +145,7 @@ function ApiDashboard() {
           </span>
         }
         title={t("Owner dashboard", "لوحة المالك")}
-        description={t("Live café metrics, leakage signals, and AI insights from CafeHub backend.", "مؤشرات المقهى المباشرة وإشارات التسرب ورؤى الذكاء الاصطناعي من خادم CafeHub.")}
+        description={t("Live café metrics, leakage signals, and business insights from CafeHub backend.", "مؤشرات المقهى المباشرة وإشارات التسرب ورؤى الأعمال من خادم CafeHub.")}
         actions={
           <>
             <Button asChild variant="outline" size="sm"><Link to="/owner/orders"><ClipboardList />{t("Live orders", "الطلبات الحية")}</Link></Button>
@@ -343,7 +344,11 @@ function ApiDashboard() {
           </div>
 
           <Section
-            title={t("AI Business Insights", "رؤى الأعمال بالذكاء الاصطناعي")}
+            title={
+              insights?.source && /ai|llm|openai|gemini/i.test(insights.source)
+                ? t("AI Business Insights", "رؤى الأعمال بالذكاء الاصطناعي")
+                : t("Rules-based business insights", "رؤى الأعمال المبنية على القواعد")
+            }
             icon={Sparkles}
             collapseId="api-dash-insights"
             description={insights?.generatedAt ? `${insights.source ? `${insights.source} · ` : ""}${time(insights.generatedAt)}` : undefined}

@@ -133,3 +133,18 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
 
   return new ApiError({ status: response.status, code, message, fieldErrors, traceId });
 }
+
+/**
+ * Extracts the first matching backend ProblemDetails validation message for one or more field names
+ * (case-insensitive match so PascalCase and camelCase server keys both resolve cleanly).
+ */
+export function firstFieldError(error: unknown, ...fieldNames: string[]): string | undefined {
+  if (!(error instanceof ApiError) || !error.fieldErrors) return undefined;
+  const entries = Object.entries(error.fieldErrors);
+  for (const name of fieldNames) {
+    const lower = name.toLowerCase();
+    const hit = entries.find(([k]) => k.toLowerCase() === lower);
+    if (hit && hit[1].length > 0) return hit[1][0];
+  }
+  return undefined;
+}

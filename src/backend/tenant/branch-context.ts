@@ -19,21 +19,42 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * Formats a Date or epoch timestamp into a local-calendar `YYYY-MM-DD` string
- * required by Swagger `format: "date"` query parameters (`from`, `to`).
+ * Formats a Date or epoch timestamp into a `YYYY-MM-DD` string required by Swagger
+ * `format: "date"` query parameters (`from`, `to`).
+ * Uses the café's IANA timezone when provided (e.g. `"UTC"` or `"Africa/Cairo"`),
+ * falling back to the browser's local calendar only when omitted or invalid.
  */
-export function formatApiDate(timestampOrDate: number | Date): string {
+export function formatApiDate(timestampOrDate: number | Date, timeZone?: string | null): string {
   const d = typeof timestampOrDate === "number" ? new Date(timestampOrDate) : timestampOrDate;
+  if (timeZone && timeZone.trim().length > 0) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timeZone.trim(),
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(d);
+      const y = parts.find((p) => p.type === "year")?.value;
+      const m = parts.find((p) => p.type === "month")?.value;
+      const day = parts.find((p) => p.type === "day")?.value;
+      if (y && m && day) return `${y}-${m}-${day}`;
+    } catch {
+      // Invalid IANA timezone string — fall back to local calendar below.
+    }
+  }
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
 
-export function toApiDateRange(range: { from: number; to: number }): { from: string; to: string } {
+export function toApiDateRange(
+  range: { from: number; to: number },
+  timeZone?: string | null,
+): { from: string; to: string } {
   return {
-    from: formatApiDate(range.from),
-    to: formatApiDate(range.to),
+    from: formatApiDate(range.from, timeZone),
+    to: formatApiDate(range.to, timeZone),
   };
 }
 

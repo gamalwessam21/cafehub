@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Eye, FolderPlus, ImageOff, Pencil, Plus, ScanText, Trash2, UtensilsCrossed } from "lucide-react";
+import { Eye, FolderPlus, ImageOff, Loader2, Pencil, Plus, Power, ScanText, Trash2, UtensilsCrossed } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/shared/components/layouts/PageHeader";
 import { SearchInput } from "@/shared/components/ui/SearchInput";
@@ -25,142 +25,515 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { useTenantProductsQuery, useTenantCategoriesQuery } from "@/backend/query/use-api-queries";
-import { useCreateCategoryMutation, useCreateProductMutation } from "@/backend/query/use-api-mutations";
-import { ApiError } from "@/backend/errors/api-error";
+import {
+  useCreateCategoryMutation,
+  useCreateProductMutation,
+  useDeactivateProductMutation,
+  useReactivateProductMutation,
+  useUpdateProductMutation,
+} from "@/backend/query/use-api-mutations";
+import { getMenuProductsById } from "@/backend/modules/menu.service";
+import type { ProductResponse } from "@/backend/contracts/swagger.types";
+import { ApiError, firstFieldError } from "@/backend/errors/api-error";
+
+type ApiSizeDraft = { id: string | null; name: string; price: string; isDefault: boolean };
 
 export function OwnerMenuPage() {
-  const { t, L, money, num, lang } = useI18n();
-  const { data, cafe, branches, branchId } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
+  if (isApi) return <ApiOwnerMenu />;
+  return <DemoOwnerMenu />;
+}
+
+function ApiOwnerMenu() {
+  const { t, money, lang } = useI18n();
   const slug = getActiveTenantSlug();
-  const prodsQ = useTenantProductsQuery(slug, isApi);
-  const catsQ = useTenantCategoriesQuery(slug, isApi);
+  const prodsQ = useTenantProductsQuery(slug, true);
+  const catsQ = useTenantCategoriesQuery(slug, true);
   const createCatMut = useCreateCategoryMutation(slug ?? "");
   const createProdMut = useCreateProductMutation(slug ?? "");
-  const [apiCatOpen, setApiCatOpen] = useState(false);
-  const [apiCatName, setApiCatName] = useState("");
-  const [apiProdOpen, setApiProdOpen] = useState(false);
-  const [apiProd, setApiProd] = useState({ name: "", categoryId: "", price: "65", description: "" });
+  const updateProdMut = useUpdateProductMutation(slug ?? "");
+  const deactivateMut = useDeactivateProductMutation(slug ?? "");
+  const reactivateMut = useReactivateProductMutation(slug ?? "");
 
-  if (isApi) {
-    const anyErr = prodsQ.error ?? catsQ.error;
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : anyErr instanceof ApiError
-        ? anyErr.toUserMessage(lang)
-        : anyErr
-          ? t("Failed to load menu.", "تعذر تحميل القائمة.")
-          : null;
-    const apiProds = prodsQ.data?.items ?? [];
-    const apiCats = catsQ.data?.items ?? [];
-    return (
-      <>
-        <PageHeader
-          title={t("Menu", "القائمة")}
-          description={t("Live menu synced from CafeHub backend.", "القائمة المباشرة المتزامنة مع خادم CafeHub.")}
-          actions={
-            slug ? (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => { setApiCatName(""); setApiCatOpen(true); }}><FolderPlus />{t("Add category", "إضافة تصنيف")}</Button>
-                <Button onClick={() => { setApiProd({ name: "", categoryId: apiCats[0]?.id ?? "", price: "65", description: "" }); setApiProdOpen(true); }}><Plus />{t("Add product", "إضافة صنف")}</Button>
-              </div>
-            ) : undefined
-          }
-        />
-        <ApiStatusBanner isLoading={prodsQ.isLoading || catsQ.isLoading} errorMessage={errMsg} onRetry={() => { void prodsQ.refetch(); void catsQ.refetch(); }} />
-        {!prodsQ.isLoading && !prodsQ.isError && apiProds.length === 0 ? (
-          <EmptyState icon={UtensilsCrossed} title={t("No products found", "لا توجد منتجات")} />
-        ) : (
-          <div className="surface-card divide-y">
-            {apiProds.map((p) => (
-              <div key={p.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                <div>
-                  <p className="font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{p.kind} {p.defaultSizePrice != null ? `· ${money(Number(p.defaultSizePrice))}` : ""}</p>
-                </div>
-                <Badge variant="outline">{p.status}</Badge>
-              </div>
+  const [selectedCat, setSelectedCat] = useState("all");
+  const [search, setSearch] = useState("");
+  const [catOpen, setCatOpen] = useState(false);
+  const [catName, setCatName] = useState("");
+
+  const [prodOpen, setProdOpen] = useState(false);
+  const [editingProd, setEditingProd] = useState<ProductResponse | null>(null);
+  const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
+  const [prodForm, setProdForm] = useState<{
+    name: string;
+    categoryId: string;
+    description: string;
+    ingredients: string;
+    kind: "Drink" | "Food";
+    caffeine: boolean;
+    preparationMinutes: string;
+    sizes: ApiSizeDraft[];
+  }>({
+    name: "",
+    categoryId: "",
+    description: "",
+    ingredients: "",
+    kind: "Drink",
+    caffeine: false,
+    preparationMinutes: "5",
+    sizes: [{ id: null, name: "Regular", price: "65", isDefault: true }],
+  });
+  const [prodErr, setProdErr] = useState<string | null>(null);
+
+  const anyErr = prodsQ.error ?? catsQ.error;
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : anyErr instanceof ApiError
+      ? anyErr.toUserMessage(lang)
+      : anyErr
+        ? t("Failed to load menu.", "تعذر تحميل القائمة.")
+        : null;
+
+  const apiProds = useMemo(() => prodsQ.data?.items ?? [], [prodsQ.data?.items]);
+  const apiCats = useMemo(() => catsQ.data?.items ?? [], [catsQ.data?.items]);
+  const catNameById = useMemo(() => new Map(apiCats.map((c) => [c.id, c.name])), [apiCats]);
+
+  const filteredProds = useMemo(
+    () =>
+      apiProds.filter((p) => {
+        if (selectedCat !== "all" && p.categoryId !== selectedCat) return false;
+        if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false;
+        return true;
+      }),
+    [apiProds, selectedCat, search],
+  );
+
+  const openCreateProduct = () => {
+    setEditingProd(null);
+    setProdForm({
+      name: "",
+      categoryId: apiCats[0]?.id ?? "",
+      description: "",
+      ingredients: "",
+      kind: "Drink",
+      caffeine: false,
+      preparationMinutes: "5",
+      sizes: [{ id: null, name: "Regular", price: "65", isDefault: true }],
+    });
+    setProdErr(null);
+    setProdOpen(true);
+  };
+
+  const openEditProduct = async (id: string) => {
+    if (!slug) return;
+    setLoadingDetailId(id);
+    try {
+      const detail = await getMenuProductsById(slug, id);
+      setEditingProd(detail);
+      setProdForm({
+        name: detail.name,
+        categoryId: detail.categoryId,
+        description: detail.description ?? "",
+        ingredients: detail.ingredients ?? "",
+        kind: detail.kind.toLowerCase() === "food" ? "Food" : "Drink",
+        caffeine: Boolean(detail.caffeine),
+        preparationMinutes: detail.preparationMinutes != null ? String(detail.preparationMinutes) : "",
+        sizes: detail.sizes.length
+          ? detail.sizes.map((s) => ({
+              id: s.id,
+              name: s.name,
+              price: String(s.price),
+              isDefault: Boolean(s.isDefault),
+            }))
+          : [{ id: null, name: "Regular", price: "0", isDefault: true }],
+      });
+      setProdErr(null);
+      setProdOpen(true);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to load product details.", "تعذر تحميل تفاصيل الصنف."));
+    } finally {
+      setLoadingDetailId(null);
+    }
+  };
+
+  const toggleProductStatus = async (id: string, currentlyActive: boolean) => {
+    if (!slug) return;
+    setLoadingDetailId(id);
+    try {
+      const detail = await getMenuProductsById(slug, id);
+      const body = { concurrencyToken: detail.concurrencyToken };
+      if (currentlyActive) {
+        await deactivateMut.mutateAsync({ id, body });
+        toast.success(t("Product deactivated", "تم إيقاف الصنف"));
+      } else {
+        await reactivateMut.mutateAsync({ id, body });
+        toast.success(t("Product reactivated", "تم إعادة تفعيل الصنف"));
+      }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Status update failed.", "تعذر تحديث حالة الصنف."));
+    } finally {
+      setLoadingDetailId(null);
+    }
+  };
+
+  const setDefaultSize = (index: number) => {
+    setProdForm((prev) => ({
+      ...prev,
+      sizes: prev.sizes.map((s, i) => ({ ...s, isDefault: i === index })),
+    }));
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={t("Menu", "القائمة")}
+        description={t("Live categories and products synced with CafeHub backend.", "التصنيفات والمنتجات المباشرة المتزامنة مع خادم CafeHub.")}
+        actions={
+          slug ? (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="cream">
+                <Link to="/owner/menu/import">
+                  <ScanText />
+                  {t("Import from photo", "استيراد من صورة")}
+                </Link>
+              </Button>
+              <Button variant="outline" onClick={() => { setCatName(""); setCatOpen(true); }}>
+                <FolderPlus />
+                {t("Add category", "إضافة تصنيف")}
+              </Button>
+              <Button onClick={openCreateProduct} disabled={!apiCats.length}>
+                <Plus />
+                {t("Add product", "إضافة صنف")}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
+
+      <ApiStatusBanner
+        isLoading={prodsQ.isLoading || catsQ.isLoading}
+        errorMessage={errMsg}
+        onRetry={() => { void prodsQ.refetch(); void catsQ.refetch(); }}
+      />
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <aside className="surface-card h-fit p-3 lg:sticky lg:top-20">
+          <p className="mb-2 px-2 text-sm font-bold">{t("Categories", "التصنيفات")}</p>
+          <ul className="flex gap-1 overflow-x-auto lg:flex-col">
+            <li>
+              <CatBtn
+                active={selectedCat === "all"}
+                onClick={() => setSelectedCat("all")}
+                label={t("All products", "كل الأصناف")}
+                count={apiProds.length}
+              />
+            </li>
+            {apiCats.map((c) => (
+              <li key={c.id}>
+                <CatBtn
+                  active={selectedCat === c.id}
+                  onClick={() => setSelectedCat(c.id)}
+                  label={c.name}
+                  count={apiProds.filter((p) => p.categoryId === c.id).length}
+                />
+              </li>
             ))}
-          </div>
-        )}
-        <Dialog open={apiCatOpen} onOpenChange={setApiCatOpen}>
-          <DialogContent>
-            <DialogHeader><DialogTitle>{t("Add category", "إضافة تصنيف")}</DialogTitle></DialogHeader>
-            <form
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!apiCatName.trim()) { toast.error(t("Enter category name.", "أدخل اسم التصنيف.")); return; }
-                createCatMut.mutate(
-                  { name: apiCatName.trim(), sortOrder: apiCats.length + 1, parentId: null },
+          </ul>
+        </aside>
+
+        <section>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={t("Search products…", "ابحث عن صنف…")}
+            className="mb-4 sm:max-w-xs"
+          />
+          {!prodsQ.isLoading && !prodsQ.isError && filteredProds.length === 0 ? (
+            <EmptyState icon={UtensilsCrossed} title={t("No products found", "لا توجد منتجات")} />
+          ) : (
+            <div className="surface-card divide-y">
+              {filteredProds.map((p) => {
+                const isActive = String(p.status).toLowerCase() === "active";
+                const isBusy = loadingDetailId === p.id;
+                return (
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{p.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {catNameById.get(p.categoryId) ?? ""} · {p.kind}
+                        {p.caffeine ? ` · ${t("Caffeine", "كافيين")}` : ""}
+                        {p.defaultSizePrice != null ? ` · ${money(Number(p.defaultSizePrice))}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={isActive ? "outline" : "warning"}>{p.status}</Badge>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={isBusy}
+                        onClick={() => void toggleProductStatus(p.id, isActive)}
+                        aria-label={isActive ? t("Deactivate", "إيقاف") : t("Reactivate", "تفعيل")}
+                      >
+                        {isBusy ? <Loader2 className="animate-spin" /> : <Power />}
+                        {isActive ? t("Deactivate", "إيقاف") : t("Reactivate", "تفعيل")}
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => void openEditProduct(p.id)}
+                        aria-label={t("Edit", "تعديل")}
+                      >
+                        <Pencil />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Add Category Dialog */}
+      <Dialog open={catOpen} onOpenChange={setCatOpen}>
+        <DialogContent className="rounded-2xl sm:max-w-md">
+          <DialogHeader><DialogTitle>{t("Add category", "إضافة تصنيف")}</DialogTitle></DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!catName.trim()) {
+                toast.error(t("Enter category name.", "أدخل اسم التصنيف."));
+                return;
+              }
+              createCatMut.mutate(
+                { name: catName.trim(), sortOrder: apiCats.length + 1, parentId: null },
+                {
+                  onSuccess: () => { toast.success(t("Category created", "تم إنشاء التصنيف")); setCatOpen(false); },
+                  onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create category.", "تعذر إنشاء التصنيف.")),
+                },
+              );
+            }}
+          >
+            <Field label={t("Category name", "اسم التصنيف")} required>
+              <Input value={catName} onChange={(e) => setCatName(e.target.value)} autoFocus />
+            </Field>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setCatOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+              <Button type="submit" disabled={createCatMut.isPending}>{createCatMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create", "إنشاء")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Create / Edit Product Dialog */}
+      <Dialog open={prodOpen} onOpenChange={setProdOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{editingProd ? t("Edit product", "تعديل الصنف") : t("Add product", "إضافة صنف")}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setProdErr(null);
+              const catId = prodForm.categoryId || apiCats[0]?.id || "";
+              const cleanName = prodForm.name.trim();
+              if (!cleanName || !catId) {
+                setProdErr(t("Product name and category are required.", "اسم الصنف والتصنيف مطلوبان."));
+                return;
+              }
+              const parsedSizes = prodForm.sizes.map((s) => ({
+                id: s.id,
+                name: s.name.trim(),
+                price: Number(s.price),
+                isDefault: s.isDefault,
+              }));
+              if (parsedSizes.length === 0 || parsedSizes.some((s) => !s.name || !Number.isFinite(s.price) || s.price < 0)) {
+                setProdErr(t("Each size needs a name and a valid non-negative price.", "كل حجم يحتاج اسمًا وسعرًا صالحًا."));
+                return;
+              }
+              if (!parsedSizes.some((s) => s.isDefault)) parsedSizes[0].isDefault = true;
+
+              const prepRaw = prodForm.preparationMinutes.trim();
+              const prepMinutes = prepRaw ? Number(prepRaw) : null;
+              if (prepMinutes !== null && (!Number.isInteger(prepMinutes) || prepMinutes < 0)) {
+                setProdErr(t("Preparation minutes must be a non-negative integer.", "مدة التحضير يجب أن تكون رقمًا صحيحًا غير سالب."));
+                return;
+              }
+
+              const commonPayload = {
+                categoryId: catId,
+                name: cleanName,
+                description: prodForm.description.trim() || null,
+                ingredients: prodForm.ingredients.trim() || null,
+                kind: prodForm.kind,
+                caffeine: prodForm.caffeine,
+                preparationMinutes: prepMinutes,
+                sortOrder: editingProd ? Number(editingProd.sortOrder) : apiProds.length + 1,
+                sizes: parsedSizes,
+                addons: editingProd
+                  ? editingProd.addons.map((a) => ({
+                      id: a.id,
+                      name: a.name,
+                      price: Number(a.price),
+                    }))
+                  : [],
+                tags: editingProd
+                  ? editingProd.tags.map((tg) => ({ id: tg.id, tag: tg.tag }))
+                  : [],
+              };
+
+              if (editingProd) {
+                updateProdMut.mutate(
+                  { id: editingProd.id, body: { ...commonPayload, concurrencyToken: editingProd.concurrencyToken } },
                   {
-                    onSuccess: () => { toast.success(t("Category created", "تم إنشاء التصنيف")); setApiCatOpen(false); },
-                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create category.", "تعذر إنشاء التصنيف.")),
+                    onSuccess: () => { toast.success(t("Product updated", "تم تحديث الصنف")); setProdOpen(false); },
+                    onError: (err) => {
+                      setProdErr(
+                        firstFieldError(err, "name", "categoryId", "kind", "sizes") ??
+                          (err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to update product.", "تعذر تحديث الصنف.")),
+                      );
+                    },
                   },
                 );
-              }}
-            >
-              <Field label={t("Category name", "اسم التصنيف")} required><Input value={apiCatName} onChange={(e) => setApiCatName(e.target.value)} /></Field>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setApiCatOpen(false)}>{t("Cancel", "إلغاء")}</Button>
-                <Button type="submit" disabled={createCatMut.isPending}>{createCatMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create", "إنشاء")}</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={apiProdOpen} onOpenChange={setApiProdOpen}>
-          <DialogContent>
-            <DialogHeader><DialogTitle>{t("Add product", "إضافة صنف")}</DialogTitle></DialogHeader>
-            <form
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const catId = apiProd.categoryId || apiCats[0]?.id || "";
-                const priceNum = Number(apiProd.price);
-                if (!apiProd.name.trim() || !catId || !Number.isFinite(priceNum) || priceNum < 0) {
-                  toast.error(t("Enter product name, category, and valid price.", "أدخل اسم الصنف والتصنيف وسعرًا صحيحًا."));
-                  return;
-                }
-                createProdMut.mutate(
-                  {
-                    categoryId: catId,
-                    name: apiProd.name.trim(),
-                    description: apiProd.description.trim() || null,
-                    ingredients: null,
-                    kind: "Drink",
-                    caffeine: false,
-                    preparationMinutes: 5,
-                    sortOrder: apiProds.length + 1,
-                    sizes: [{ id: null, name: "Regular", price: priceNum, isDefault: true }],
-                    addons: [],
-                    tags: [],
+              } else {
+                createProdMut.mutate(commonPayload, {
+                  onSuccess: () => { toast.success(t("Product created", "تم إنشاء الصنف")); setProdOpen(false); },
+                  onError: (err) => {
+                    setProdErr(
+                      firstFieldError(err, "name", "categoryId", "kind", "sizes") ??
+                        (err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create product.", "تعذر إنشاء الصنف.")),
+                    );
                   },
-                  {
-                    onSuccess: () => { toast.success(t("Product created", "تم إنشاء الصنف")); setApiProdOpen(false); },
-                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Failed to create product.", "تعذر إنشاء الصنف.")),
-                  },
-                );
-              }}
-            >
-              <Field label={t("Product name", "اسم الصنف")} required><Input value={apiProd.name} onChange={(e) => setApiProd((x) => ({ ...x, name: e.target.value }))} /></Field>
+                });
+              }
+            }}
+          >
+            <Field label={t("Product name", "اسم الصنف")} required error={prodErr ?? undefined}>
+              <Input value={prodForm.name} onChange={(e) => { setProdForm((x) => ({ ...x, name: e.target.value })); setProdErr(null); }} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t("Category", "التصنيف")} required>
-                <Select value={apiProd.categoryId || apiCats[0]?.id || ""} onValueChange={(v) => setApiProd((x) => ({ ...x, categoryId: v }))}>
+                <Select value={prodForm.categoryId || apiCats[0]?.id || ""} onValueChange={(v) => setProdForm((x) => ({ ...x, categoryId: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{apiCats.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
                 </Select>
               </Field>
-              <Field label={t("Price", "السعر")} required><Input type="number" dir="ltr" value={apiProd.price} onChange={(e) => setApiProd((x) => ({ ...x, price: e.target.value }))} /></Field>
-              <Field label={t("Description", "الوصف")}><Input value={apiProd.description} onChange={(e) => setApiProd((x) => ({ ...x, description: e.target.value }))} /></Field>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setApiProdOpen(false)}>{t("Cancel", "إلغاء")}</Button>
-                <Button type="submit" disabled={createProdMut.isPending}>{createProdMut.isPending ? t("Saving…", "جارٍ الحفظ…") : t("Create", "إنشاء")}</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </>
-    );
-  }
+              <Field label={t("Kind", "النوع")} required>
+                <Select value={prodForm.kind} onValueChange={(v) => setProdForm((x) => ({ ...x, kind: v as "Drink" | "Food" }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Drink">{t("Drink", "مشروب")}</SelectItem>
+                    <SelectItem value="Food">{t("Food", "طعام")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t("Prep time (min)", "وقت التحضير (دقيقة)")}>
+                <Input type="number" min={0} step={1} dir="ltr" value={prodForm.preparationMinutes} onChange={(e) => setProdForm((x) => ({ ...x, preparationMinutes: e.target.value }))} />
+              </Field>
+              <label className="mt-6 flex items-center justify-between rounded-xl border px-3 py-2 text-sm">
+                <span>{t("Contains caffeine", "يحتوي على كافيين")}</span>
+                <Switch checked={prodForm.caffeine} onCheckedChange={(v) => setProdForm((x) => ({ ...x, caffeine: v }))} />
+              </label>
+            </div>
+            <Field label={t("Description", "الوصف")}>
+              <Input value={prodForm.description} onChange={(e) => setProdForm((x) => ({ ...x, description: e.target.value }))} />
+            </Field>
+            <Field label={t("Ingredients", "المكونات")}>
+              <Input value={prodForm.ingredients} onChange={(e) => setProdForm((x) => ({ ...x, ingredients: e.target.value }))} />
+            </Field>
+
+            <div className="space-y-2 rounded-xl border p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold">{t("Sizes & prices", "الأحجام والأسعار")}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setProdForm((prev) => ({
+                      ...prev,
+                      sizes: [...prev.sizes, { id: null, name: "", price: "0", isDefault: false }],
+                    }))
+                  }
+                >
+                  <Plus className="size-3.5" />
+                  {t("Add size", "إضافة حجم")}
+                </Button>
+              </div>
+              {prodForm.sizes.map((s, idx) => (
+                <div key={idx} className="grid grid-cols-[1fr_100px_auto_auto] items-center gap-2">
+                  <Input
+                    placeholder={t("Size name", "اسم الحجم")}
+                    value={s.name}
+                    onChange={(e) =>
+                      setProdForm((prev) => ({
+                        ...prev,
+                        sizes: prev.sizes.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)),
+                      }))
+                    }
+                  />
+                  <Input
+                    type="number"
+                    min={0}
+                    step="any"
+                    dir="ltr"
+                    placeholder="0"
+                    value={s.price}
+                    onChange={(e) =>
+                      setProdForm((prev) => ({
+                        ...prev,
+                        sizes: prev.sizes.map((row, i) => (i === idx ? { ...row, price: e.target.value } : row)),
+                      }))
+                    }
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={s.isDefault ? "secondary" : "ghost"}
+                    onClick={() => setDefaultSize(idx)}
+                  >
+                    {t("Default", "افتراضي")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={prodForm.sizes.length <= 1}
+                    onClick={() =>
+                      setProdForm((prev) => {
+                        const next = prev.sizes.filter((_, i) => i !== idx);
+                        if (next.length && !next.some((x) => x.isDefault)) next[0].isDefault = true;
+                        return { ...prev, sizes: next };
+                      })
+                    }
+                    aria-label={t("Remove size", "حذف الحجم")}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              ))}
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setProdOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+              <Button type="submit" disabled={createProdMut.isPending || updateProdMut.isPending}>
+                {createProdMut.isPending || updateProdMut.isPending ? t("Saving…", "جارٍ الحفظ…") : editingProd ? t("Save changes", "حفظ التغييرات") : t("Create", "إنشاء")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function DemoOwnerMenu() {
+  const { t, L, money, num } = useI18n();
+  const { data, cafe, branches, branchId } = useOwnerScope();
   const cats = useMemo(() => data.categories.filter((c) => c.cafeId === cafe.id).sort((a, b) => a.sort - b.sort), [data.categories, cafe.id]);
   const ordered = useMemo(() => cats.filter((c) => !c.parentId).flatMap((c) => [c, ...cats.filter((s) => s.parentId === c.id)]), [cats]);
   const products = data.products.filter((p) => p.cafeId === cafe.id);

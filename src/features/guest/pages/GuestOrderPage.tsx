@@ -15,7 +15,7 @@ import { billSummary } from "@/state/demo/selectors";
 import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
-import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { getActiveTenantSlug, isValidTenantSlug } from "@/backend/tenant/tenant-context";
 import { useGuestOrderDetailQuery, useGuestReceiptQuery } from "@/backend/query/use-api-queries";
 import { adaptApiGuestOrder } from "@/backend/adapters/domain-adapters";
 import { ApiError } from "@/backend/errors/api-error";
@@ -28,58 +28,77 @@ const STEPS = [
   { key: "served", icon: PartyPopper, en: "Served", ar: "تم التقديم" },
 ] as const;
 
-export function GuestOrderPage({ tableId, orderId }: { tableId: string; orderId: string }) {
-  const { t, L, money, time, lang } = useI18n();
+export function GuestOrderPage({ tableId, orderId, cafeSlug }: { tableId: string; orderId: string; cafeSlug?: string }) {
   const isApi = resolveDomainSource("guest") === "api";
-  const slug = getActiveTenantSlug();
-  const orderQ = useGuestOrderDetailQuery(slug, orderId, isApi);
+  if (isApi) return <ApiGuestOrder tableId={tableId} orderId={orderId} cafeSlug={cafeSlug} />;
+  return <DemoGuestOrder tableId={tableId} orderId={orderId} />;
+}
+
+function ApiGuestOrder({ tableId, orderId, cafeSlug }: { tableId: string; orderId: string; cafeSlug?: string }) {
+  const { t, money, lang } = useI18n();
+  const routeSlug = cafeSlug && isValidTenantSlug(cafeSlug) ? cafeSlug.trim().toLowerCase() : null;
+  const slug = routeSlug ?? getActiveTenantSlug();
+  const orderQ = useGuestOrderDetailQuery(slug, orderId, Boolean(slug));
   const adapted = orderQ.data ? adaptApiGuestOrder(orderQ.data) : null;
-  const receiptQ = useGuestReceiptQuery(slug, adapted?.billReference ?? null, isApi && !!adapted?.billReference);
+  const receiptQ = useGuestReceiptQuery(slug, adapted?.billReference ?? null, Boolean(slug) && !!adapted?.billReference);
+
+  const errMsg = !slug
+    ? t(
+        "Café link is missing its identifier (?cafe=slug). Please scan the table QR code again.",
+        "رابط المقهى لا يحتوي على معرف المقهى (?cafe=slug). يرجى مسح كود الطاولة مجددًا.",
+      )
+    : orderQ.error instanceof ApiError
+      ? orderQ.error.toUserMessage(lang)
+      : orderQ.isError
+        ? t("Failed to load order.", "تعذر تحميل الطلب.")
+        : null;
+  return (
+    <div className="mx-auto min-h-screen max-w-xl bg-background px-4 py-6">
+      <Link
+        to="/t/$tableId"
+        params={{ tableId }}
+        search={routeSlug ? { cafe: routeSlug } : {}}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+      >
+        <ArrowLeft className="size-4 flip-rtl" />
+        {t("Menu", "القائمة")}
+      </Link>
+      <div className="mt-4">
+        <ApiStatusBanner isLoading={Boolean(slug) && orderQ.isLoading} errorMessage={errMsg} onRetry={() => { if (slug) void orderQ.refetch(); }} />
+      </div>
+      {adapted && (
+        <div className="surface-card mt-4 space-y-3 p-5 text-sm">
+          <div className="flex items-center justify-between">
+            <h1 className="text-xl font-bold">{t("Order", "طلب")} #{adapted.orderNumber}</h1>
+            <StatusBadge status={adapted.status} />
+          </div>
+          <ul className="divide-y">
+            {adapted.items.map((item) => (
+              <li key={item.id} className="flex justify-between py-2">
+                <span>{item.qty}× {item.name}</span>
+                {item.sizeName && <span className="text-muted-foreground">{item.sizeName}</span>}
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-between border-t pt-3 font-bold">
+            <span>{t("Total", "الإجمالي")}</span>
+            <span className="num">{money(adapted.total)}</span>
+          </div>
+          {receiptQ.data && (
+            <div className="border-t pt-3 text-xs text-muted-foreground">
+              {t("Receipt", "إيصال")}: <b dir="ltr">{receiptQ.data.receiptNumber}</b>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DemoGuestOrder({ tableId, orderId }: { tableId: string; orderId: string }) {
+  const { t, L, money, time } = useI18n();
   const data = useData();
   const session = useSession();
-
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Café slug is missing from session.", "معرف المقهى غير متوفر.")
-      : orderQ.error instanceof ApiError
-        ? orderQ.error.toUserMessage(lang)
-        : orderQ.isError
-          ? t("Failed to load order.", "تعذر تحميل الطلب.")
-          : null;
-    return (
-      <div className="mx-auto min-h-screen max-w-xl bg-background px-4 py-6">
-        <Link to="/t/$tableId" params={{ tableId }} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><ArrowLeft className="size-4 flip-rtl" />{t("Menu", "القائمة")}</Link>
-        <div className="mt-4">
-          <ApiStatusBanner isLoading={orderQ.isLoading} errorMessage={errMsg} onRetry={() => void orderQ.refetch()} />
-        </div>
-        {adapted && (
-          <div className="surface-card mt-4 space-y-3 p-5 text-sm">
-            <div className="flex items-center justify-between">
-              <h1 className="text-xl font-bold">{t("Order", "طلب")} #{adapted.orderNumber}</h1>
-              <StatusBadge status={adapted.status} />
-            </div>
-            <ul className="divide-y">
-              {adapted.items.map((item) => (
-                <li key={item.id} className="flex justify-between py-2">
-                  <span>{item.qty}× {item.name}</span>
-                  {item.sizeName && <span className="text-muted-foreground">{item.sizeName}</span>}
-                </li>
-              ))}
-            </ul>
-            <div className="flex justify-between border-t pt-3 font-bold">
-              <span>{t("Total", "الإجمالي")}</span>
-              <span className="num">{money(adapted.total)}</span>
-            </div>
-            {receiptQ.data && (
-              <div className="border-t pt-3 text-xs text-muted-foreground">
-                {t("Receipt", "إيصال")}: <b dir="ltr">{receiptQ.data.receiptNumber}</b>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
   const o = data.orders.find((x) => x.id === orderId);
   const table = data.tables.find((x) => x.id === tableId)!;
   const branch = data.branches.find((b) => b.id === table.branchId)!;
@@ -95,7 +114,7 @@ export function GuestOrderPage({ tableId, orderId }: { tableId: string; orderId:
     if (online !== "processing" || pendingOnline) return;
     if (lastOnline?.status === "confirmed") { setOnline("idle"); setPayOpen(false); toast.success(t("Payment successful", "تم الدفع بنجاح")); }
     else if (lastOnline?.status === "failed") setOnline("failed");
-  }, [online, pendingOnline, lastOnline?.status]);
+  }, [online, pendingOnline, lastOnline?.status, t]);
 
   if (!o || o.tableId !== tableId) return <GuestFrame cafe={cafe} table={table}><GuestMessage icon={<ShieldAlert className="size-7" />} title={t("Order not found", "الطلب غير موجود")} body={t("This order doesn't exist at this table.", "هذا الطلب غير موجود على هذه الطاولة.")} action={<Button asChild><Link to="/t/$tableId" params={{ tableId }}>{t("Back to menu", "العودة للقائمة")}</Link></Button>} /></GuestFrame>;
   if (o.deviceId && o.deviceId !== session.deviceId) return <GuestFrame cafe={cafe} table={table}><GuestMessage icon={<ShieldAlert className="size-7" />} title={t("This order belongs to another phone", "هذا الطلب يخص هاتفًا آخر")} body={t("For privacy, order details are only visible on the phone that placed the order.", "للخصوصية، تفاصيل الطلب تظهر فقط على الهاتف الذي أرسله.")} action={<Button asChild><Link to="/t/$tableId" params={{ tableId }}>{t("Back to menu", "العودة للقائمة")}</Link></Button>} /></GuestFrame>;

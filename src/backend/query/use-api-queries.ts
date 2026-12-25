@@ -7,17 +7,19 @@ import {
   getAdminOnboardingRequests,
   getAdminOnboardingRequestsById,
   getAdminPlans,
+  getAdminTenantsByTenantIdSubscription,
+  getAdminTenantsByTenantIdSubscriptionHistory,
   postAdminOnboardingRequestsByIdApprove,
   postAdminOnboardingRequestsByIdReject,
 } from "../modules/admin.service";
 import { getOnboardingRequestsByIdStatus } from "../modules/onboarding.service";
 import { getMe } from "../modules/tenant-auth.service";
-import { getCafeProfile, getDashboard, getDashboardLeakage, getInsights, getSubscription } from "../modules/tenant-profile.service";
+import { getCafeProfile, getDashboard, getDashboardLeakage, getInsights, getSubscription, getSubscriptionHistory } from "../modules/tenant-profile.service";
 import { getBranches } from "../modules/branches.service";
 import { getOrders, getBills, getPayments } from "../modules/orders.service";
 import { getMenuProducts, getMenuCategories, getMenuImports } from "../modules/menu.service";
 import { getBranchesByBranchIdTables } from "../modules/tables.service";
-import { getInventory } from "../modules/inventory.service";
+import { getInventory, getInventoryAlerts, getInventoryMovements, getInventoryStock } from "../modules/inventory.service";
 import { getStaff } from "../modules/staff.service";
 import { getAttendance } from "../modules/attendance.service";
 import { getWifiPackages } from "../modules/wifi.service";
@@ -271,6 +273,36 @@ export function useTenantInventoryQuery(slug: string | null, enabled = true) {
   });
 }
 
+export function useTenantInventoryStockQuery(slug: string | null, branchId?: string | null, enabled = true) {
+  const isApi = resolveDomainSource("owner") === "api";
+  const br = branchId?.trim() || undefined;
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "inventory-stock", br ?? "all"),
+    queryFn: ({ signal }) => getInventoryStock(slug!, br ? { BranchId: br } : undefined, signal),
+    enabled: isApi && enabled && !!slug,
+  });
+}
+
+export function useTenantInventoryAlertsQuery(slug: string | null, branchId?: string | null, enabled = true) {
+  const isApi = resolveDomainSource("owner") === "api";
+  const br = branchId?.trim() || undefined;
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "inventory-alerts", br ?? "all"),
+    queryFn: ({ signal }) => getInventoryAlerts(slug!, br ? { BranchId: br } : undefined, signal),
+    enabled: isApi && enabled && !!slug,
+  });
+}
+
+export function useTenantInventoryMovementsQuery(slug: string | null, branchId?: string | null, enabled = true) {
+  const isApi = resolveDomainSource("owner") === "api";
+  const br = branchId?.trim() || undefined;
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "inventory-movements", br ?? "all"),
+    queryFn: ({ signal }) => getInventoryMovements(slug!, br ? { BranchId: br } : undefined, signal),
+    enabled: isApi && enabled && !!slug,
+  });
+}
+
 export function useTenantStaffQuery(slug: string | null, enabled = true) {
   const isApi = resolveDomainSource("owner") === "api";
   return useQuery({
@@ -298,12 +330,78 @@ export function useTenantPaymentsQuery(slug: string | null, branchId?: string | 
   });
 }
 
+export function useTenantPaymentsMultiBranchQuery(
+  slug: string | null,
+  branchIds: readonly string[],
+  enabled = true,
+) {
+  const isApi = resolveDomainSource("owner") === "api";
+  const normalizedIds = Array.from(new Set(branchIds.map((b) => b.trim()).filter(Boolean))).sort();
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "payments", "multi", normalizedIds.join(",")),
+    queryFn: async ({ signal }) => {
+      const results = await Promise.allSettled(
+        normalizedIds.map(async (BranchId) => {
+          const res = await getPayments(slug!, { BranchId }, signal);
+          return (res.items ?? []).map((item) => ({ ...item, branchId: BranchId }));
+        }),
+      );
+      const seen = new Map<string, Awaited<ReturnType<typeof getPayments>>["items"][number] & { branchId: string }>();
+      const failedBranchIds: string[] = [];
+      let firstError: unknown = null;
+      results.forEach((res, idx) => {
+        if (res.status === "fulfilled") {
+          for (const item of res.value) seen.set(item.id, item);
+        } else {
+          failedBranchIds.push(normalizedIds[idx]);
+          if (firstError === null) firstError = res.reason;
+        }
+      });
+      if (failedBranchIds.length === normalizedIds.length && firstError !== null) {
+        throw firstError;
+      }
+      const items = Array.from(seen.values()).sort((a, b) =>
+        String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
+      );
+      return { items, failedBranchIds, totalBranches: normalizedIds.length };
+    },
+    enabled: isApi && enabled && !!slug && normalizedIds.length > 0,
+  });
+}
+
 export function useTenantSubscriptionQuery(slug: string | null, enabled = true) {
   const isApi = resolveDomainSource("owner") === "api";
   return useQuery({
     queryKey: queryKeys.tenant.domain(slug ?? "", "subscription"),
     queryFn: ({ signal }) => getSubscription(slug!, signal),
     enabled: isApi && enabled && !!slug,
+  });
+}
+
+export function useTenantSubscriptionHistoryQuery(slug: string | null, enabled = true) {
+  const isApi = resolveDomainSource("owner") === "api";
+  return useQuery({
+    queryKey: queryKeys.tenant.domain(slug ?? "", "subscription-history"),
+    queryFn: ({ signal }) => getSubscriptionHistory(slug!, { page: 1, pageSize: 20 }, signal),
+    enabled: isApi && enabled && !!slug,
+  });
+}
+
+export function useAdminTenantSubscriptionQuery(tenantId: string | null, enabled = true) {
+  const isApi = resolveDomainSource("admin") === "api";
+  return useQuery({
+    queryKey: queryKeys.admin.domain("tenant-subscription", tenantId ?? ""),
+    queryFn: ({ signal }) => getAdminTenantsByTenantIdSubscription(tenantId!, signal),
+    enabled: isApi && enabled && !!tenantId,
+  });
+}
+
+export function useAdminTenantSubscriptionHistoryQuery(tenantId: string | null, enabled = true) {
+  const isApi = resolveDomainSource("admin") === "api";
+  return useQuery({
+    queryKey: queryKeys.admin.domain("tenant-subscription-history", tenantId ?? ""),
+    queryFn: ({ signal }) => getAdminTenantsByTenantIdSubscriptionHistory(tenantId!, { page: 1, pageSize: 20 }, signal),
+    enabled: isApi && enabled && !!tenantId,
   });
 }
 

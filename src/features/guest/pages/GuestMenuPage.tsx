@@ -20,109 +20,246 @@ import { uid } from "@/state/demo/util";
 import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
-import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
+import { getActiveTenantSlug, isValidTenantSlug } from "@/backend/tenant/tenant-context";
 import { useGuestQrContextQuery, useGuestQrMenuQuery, useGuestCreateOrderMutation } from "@/backend/query/use-api-queries";
 import { adaptApiGuestProduct } from "@/backend/adapters/domain-adapters";
-import { ApiError } from "@/backend/errors/api-error";
+import { ApiError, firstFieldError } from "@/backend/errors/api-error";
+import { Field } from "@/shared/components/ui/Field";
 
-export function GuestMenuPage({ tableId }: { tableId: string }) {
-  const { t, L, money, relative, lang } = useI18n();
+export function GuestMenuPage({ tableId, cafeSlug }: { tableId: string; cafeSlug?: string }) {
   const isApi = resolveDomainSource("guest") === "api";
-  const slug = getActiveTenantSlug();
-  const ctxQ = useGuestQrContextQuery(slug, tableId, isApi);
-  const menuQ = useGuestQrMenuQuery(slug, tableId, isApi);
-  const createOrderMut = useGuestCreateOrderMutation(slug ?? "");
-  const [apiCart, setApiCart] = useState<Record<string, number>>({});
+  if (isApi) return <ApiGuestMenu tableId={tableId} cafeSlug={cafeSlug} />;
+  return <DemoGuestMenu tableId={tableId} />;
+}
+
+function ApiGuestMenu({ tableId, cafeSlug }: { tableId: string; cafeSlug?: string }) {
+  const { t, money, lang } = useI18n();
   const nav = useNavigate();
-  const data = useData();
-  const session = useSession();
+  const routeSlug = cafeSlug && isValidTenantSlug(cafeSlug) ? cafeSlug.trim().toLowerCase() : null;
+  const slug = routeSlug ?? getActiveTenantSlug();
+  const ctxQ = useGuestQrContextQuery(slug, tableId, Boolean(slug));
+  const menuQ = useGuestQrMenuQuery(slug, tableId, Boolean(slug));
+  const createOrderMut = useGuestCreateOrderMutation(slug ?? "");
+  const [apiCart, setApiCart] = useState<Record<string, { qty: number; sizeId: string; price: number }>>({});
+  const [guestName, setGuestName] = useState("");
+  const [nameError, setNameError] = useState<string | undefined>(undefined);
 
-  if (isApi) {
-    const anyErr = ctxQ.error ?? menuQ.error;
-    const errMsg = !slug
-      ? t("Café slug is missing from session.", "معرف المقهى غير متوفر.")
-      : anyErr instanceof ApiError
-        ? anyErr.toUserMessage(lang)
-        : anyErr
-          ? t("Failed to load menu.", "تعذر تحميل القائمة.")
-          : null;
-    const apiProducts = (menuQ.data?.items ?? []).map(adaptApiGuestProduct);
-    const cartItems = apiProducts.filter((p) => (apiCart[p.id] ?? 0) > 0);
-    const cartTotal = cartItems.reduce((sum, p) => sum + p.price * (apiCart[p.id] ?? 0), 0);
-    const cartCount = cartItems.reduce((sum, p) => sum + (apiCart[p.id] ?? 0), 0);
+  const anyErr = ctxQ.error ?? menuQ.error;
+  const errMsg = !slug
+    ? t(
+        "Café link is missing its identifier (?cafe=slug). Please scan the table QR code again.",
+        "رابط المقهى لا يحتوي على معرف المقهى (?cafe=slug). يرجى مسح كود الطاولة مجددًا.",
+      )
+    : anyErr instanceof ApiError
+      ? anyErr.toUserMessage(lang)
+      : anyErr
+        ? t("Failed to load menu.", "تعذر تحميل القائمة.")
+        : null;
+  const apiProducts = (menuQ.data?.items ?? []).map(adaptApiGuestProduct);
+  const cartEntries = apiProducts
+    .map((p) => {
+      const entry = apiCart[p.id];
+      return entry && entry.qty > 0 ? { product: p, ...entry } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+  const cartTotal = cartEntries.reduce((sum, e) => sum + e.price * e.qty, 0);
+  const cartCount = cartEntries.reduce((sum, e) => sum + e.qty, 0);
 
-    return (
-      <div className="mx-auto min-h-screen max-w-xl bg-background px-4 pb-28 pt-6">
-        <h1 className="text-2xl font-bold">{ctxQ.data?.cafeName ?? t("Table menu", "قائمة الطاولة")}</h1>
-        <div className="mt-4">
-          <ApiStatusBanner isLoading={ctxQ.isLoading || menuQ.isLoading} errorMessage={errMsg} onRetry={() => { void ctxQ.refetch(); void menuQ.refetch(); }} />
-        </div>
-        <ul className="mt-4 divide-y">
-          {apiProducts.map((p) => {
-            const qty = apiCart[p.id] ?? 0;
-            return (
-              <li key={p.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+  const submitGuestOrder = () => {
+    const trimmed = guestName.trim();
+    if (!trimmed) {
+      setNameError(t("Enter your name before ordering.", "أدخل اسمك قبل إرسال الطلب."));
+      return;
+    }
+    if (trimmed.length > 64) {
+      setNameError(t("Name must be 64 characters or fewer.", "الاسم يجب ألا يتجاوز 64 حرفًا."));
+      return;
+    }
+    if (/\d/.test(trimmed)) {
+      setNameError(t("Name must not contain numbers.", "الاسم يجب ألا يحتوي على أرقام."));
+      return;
+    }
+    setNameError(undefined);
+    const lines = cartEntries
+      .filter((e) => Boolean(e.sizeId))
+      .map((e) => ({
+        productId: e.product.id,
+        sizeId: e.sizeId,
+        addonIds: [],
+        quantity: e.qty,
+        expectedUnitPrice: e.price,
+        expectedAddonPrices: [],
+      }));
+    if (lines.length === 0) {
+      toast.error(t("Select at least one valid product.", "اختر صنفًا واحدًا صالحًا على الأقل."));
+      return;
+    }
+    createOrderMut.mutate(
+      {
+        code: tableId,
+        serviceType: "DineIn",
+        guestDisplayName: trimmed,
+        expectedTotal: cartTotal,
+        lines,
+      },
+      {
+        onSuccess: (res) => {
+          setApiCart({});
+          toast.success(t("Order submitted", "تم إرسال الطلب"));
+          nav({
+            to: "/t/$tableId/order/$orderId",
+            params: { tableId, orderId: res.publicReference },
+            search: routeSlug ? { cafe: routeSlug } : {},
+          });
+        },
+        onError: (err) => {
+          const fieldMsg = firstFieldError(err, "guestDisplayName", "GuestDisplayName");
+          if (fieldMsg) setNameError(fieldMsg);
+          toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Order failed.", "فشل إرسال الطلب."));
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="mx-auto min-h-screen max-w-xl bg-background px-4 pb-44 pt-6">
+      <h1 className="text-2xl font-bold">{ctxQ.data?.cafeName ?? t("Table menu", "قائمة الطاولة")}</h1>
+      <div className="mt-4">
+        <ApiStatusBanner
+          isLoading={Boolean(slug) && (ctxQ.isLoading || menuQ.isLoading)}
+          errorMessage={errMsg}
+          onRetry={() => {
+            if (!slug) return;
+            void ctxQ.refetch();
+            void menuQ.refetch();
+          }}
+        />
+      </div>
+      <ul className="mt-4 divide-y">
+        {apiProducts.map((p) => {
+          const defaultSize = p.sizes.find((s) => s.isDefault) ?? p.sizes[0];
+          const current = apiCart[p.id];
+          const selectedSize = p.sizes.find((s) => s.id === current?.sizeId) ?? defaultSize;
+          const unitPrice = selectedSize ? selectedSize.price : p.price;
+          const qty = current?.qty ?? 0;
+          return (
+            <li key={p.id} className="space-y-2 py-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-bold">{p.name}</p>
                   {p.description && <p className="text-xs text-muted-foreground">{p.description}</p>}
-                  <span className="num font-bold text-secondary">{money(p.price)}</span>
+                  <span className="num font-bold text-secondary">{money(unitPrice)}</span>
                 </div>
                 <div className="flex items-center gap-1 rounded-full border px-1">
                   {qty > 0 && (
                     <>
-                      <button type="button" className="grid size-8 place-items-center" onClick={() => setApiCart((c) => ({ ...c, [p.id]: Math.max(0, (c[p.id] ?? 0) - 1) }))} aria-label={t("Decrease", "تقليل")}><Minus className="size-3.5" /></button>
+                      <button
+                        type="button"
+                        className="grid size-8 place-items-center"
+                        onClick={() =>
+                          setApiCart((c) => {
+                            const nextQty = Math.max(0, (c[p.id]?.qty ?? 0) - 1);
+                            if (nextQty === 0) {
+                              const { [p.id]: _drop, ...rest } = c;
+                              return rest;
+                            }
+                            return { ...c, [p.id]: { ...c[p.id], qty: nextQty } };
+                          })
+                        }
+                        aria-label={t("Decrease", "تقليل")}
+                      >
+                        <Minus className="size-3.5" />
+                      </button>
                       <span className="num w-5 text-center font-bold">{qty}</span>
                     </>
                   )}
-                  <button type="button" className="grid size-8 place-items-center" onClick={() => setApiCart((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + 1 }))} aria-label={t("Increase", "زيادة")}><Plus className="size-3.5" /></button>
+                  <button
+                    type="button"
+                    disabled={!selectedSize?.id}
+                    className="grid size-8 place-items-center disabled:opacity-40"
+                    onClick={() => {
+                      if (!selectedSize?.id) return;
+                      setApiCart((c) => ({
+                        ...c,
+                        [p.id]: {
+                          qty: (c[p.id]?.qty ?? 0) + 1,
+                          sizeId: selectedSize.id,
+                          price: selectedSize.price,
+                        },
+                      }));
+                    }}
+                    aria-label={t("Increase", "زيادة")}
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
                 </div>
-              </li>
-            );
-          })}
-        </ul>
-        {slug && cartCount > 0 && (
-          <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-xl p-4">
-            <Button
-              size="xl"
-              className="w-full shadow-pop"
-              disabled={createOrderMut.isPending}
-              onClick={() => {
-                const lines = cartItems
-                  .filter((p) => p.sizes[0]?.id)
-                  .map((p) => ({
-                    productId: p.id,
-                    sizeId: p.sizes[0].id,
-                    addonIds: [],
-                    quantity: apiCart[p.id],
-                    expectedUnitPrice: p.price,
-                    expectedAddonPrices: [],
-                  }));
-                createOrderMut.mutate(
-                  {
-                    code: tableId,
-                    serviceType: "DineIn",
-                    guestDisplayName: null,
-                    expectedTotal: cartTotal,
-                    lines,
-                  },
-                  {
-                    onSuccess: (res) => {
-                      setApiCart({});
-                      toast.success(t("Order submitted", "تم إرسال الطلب"));
-                      nav({ to: "/t/$tableId/order/$orderId", params: { tableId, orderId: res.publicReference } });
-                    },
-                    onError: (err) => toast.error(err instanceof ApiError ? err.toUserMessage(lang) : t("Order failed.", "فشل إرسال الطلب.")),
-                  },
-                );
+              </div>
+              {p.sizes.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {p.sizes.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() =>
+                        setApiCart((c) => ({
+                          ...c,
+                          [p.id]: { qty: c[p.id]?.qty ?? 1, sizeId: s.id, price: s.price },
+                        }))
+                      }
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+                        selectedSize?.id === s.id
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border text-muted-foreground",
+                      )}
+                    >
+                      {s.name} · {money(s.price)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {slug && cartCount > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-xl space-y-2 border-t border-border bg-background/95 p-4 backdrop-blur">
+          <Field
+            label={t("Your name", "اسمك")}
+            required
+            error={nameError}
+            hint={t("Shown on the order ticket (letters only, max 64).", "يظهر على تذكرة الطلب (حروف بدون أرقام، بحد أقصى 64).")}
+          >
+            <Input
+              value={guestName}
+              maxLength={64}
+              placeholder={t("e.g. Omar", "مثال: عمر")}
+              onChange={(e) => {
+                setGuestName(e.target.value);
+                if (nameError) setNameError(undefined);
               }}
-            >
-              {createOrderMut.isPending ? t("Sending…", "جارٍ الإرسال…") : `${t("Send order", "أرسل الطلب")} (${cartCount}) · ${money(cartTotal)}`}
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
+              aria-invalid={Boolean(nameError)}
+            />
+          </Field>
+          <Button
+            size="xl"
+            className="w-full shadow-pop"
+            disabled={createOrderMut.isPending}
+            onClick={submitGuestOrder}
+          >
+            {createOrderMut.isPending ? t("Sending…", "جارٍ الإرسال…") : `${t("Send order", "أرسل الطلب")} (${cartCount}) · ${money(cartTotal)}`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DemoGuestMenu({ tableId }: { tableId: string }) {
+  const { t, L, money, relative } = useI18n();
+  const nav = useNavigate();
+  const data = useData();
+  const session = useSession();
   const table = data.tables.find((x) => x.id === tableId)!;
   const branch = data.branches.find((b) => b.id === table.branchId)!;
   const cafe = data.cafes.find((c) => c.id === branch.cafeId)!;

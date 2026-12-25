@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BadgeCheck, CalendarClock, CreditCard, Receipt } from "lucide-react";
+import { BadgeCheck, CalendarClock, CreditCard, History, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, Section } from "@/shared/components/layouts/PageHeader";
 import { StatusBadge } from "@/shared/components/ui/StatusBadge";
@@ -16,42 +16,139 @@ import { cn } from "@/shared/utils/cn";
 import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { useTenantSubscriptionQuery } from "@/backend/query/use-api-queries";
+import { useTenantSubscriptionHistoryQuery, useTenantSubscriptionQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerSubscriptionPage() {
-  const { t, L, money, date, lang } = useI18n();
-  const { tenant } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
-  const slug = getActiveTenantSlug();
-  const subQuery = useTenantSubscriptionQuery(slug, isApi);
-  const [renew, setRenew] = useState(false);
-  const [change, setChange] = useState<string | null>(null);
+  if (isApi) return <ApiOwnerSubscription />;
+  return <DemoOwnerSubscription />;
+}
 
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+function ApiOwnerSubscription() {
+  const { t, num, date, dateTime, lang } = useI18n();
+  const slug = getActiveTenantSlug();
+  const subQuery = useTenantSubscriptionQuery(slug, true);
+  const histQuery = useTenantSubscriptionHistoryQuery(slug, true);
+
+  const isNotFound = subQuery.error instanceof ApiError && subQuery.error.status === 404;
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : isNotFound
+      ? null
       : subQuery.error instanceof ApiError
         ? subQuery.error.toUserMessage(lang)
         : subQuery.isError
           ? t("Failed to load subscription.", "تعذر تحميل الاشتراك.")
           : null;
-    const sub = subQuery.data;
-    return (
-      <>
-        <PageHeader title={t("Subscription", "الاشتراك")} description={t("Live subscription overview from CafeHub backend.", "نظرة عامة على الاشتراك المباشر من خادم CafeHub.")} />
-        <ApiStatusBanner isLoading={subQuery.isLoading} errorMessage={errMsg} onRetry={() => void subQuery.refetch()} />
-        {sub && (
-          <Section title={t("Current plan", "الباقة الحالية")}>
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-              <span className="font-semibold">{sub.planName}</span>
-              <StatusBadge status={String(sub.status)} />
+
+  const sub = subQuery.data;
+  const history = histQuery.data?.items ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title={t("Subscription", "الاشتراك")}
+        description={t("Live subscription overview and billing history from CafeHub backend.", "نظرة عامة على الاشتراك المباشر وسجل التغييرات من خادم CafeHub.")}
+      />
+      <ApiStatusBanner isLoading={subQuery.isLoading} errorMessage={errMsg} onRetry={() => void subQuery.refetch()} />
+
+      {!subQuery.isLoading && isNotFound && (
+        <EmptyState
+          icon={CreditCard}
+          title={t("No active subscription record", "لا يوجد سجل اشتراك نشط")}
+          description={t(
+            "The backend returned Subscription.NotFound for this café. Contact platform support or ask an administrator to assign a subscription plan.",
+            "أرجع الخادم عدم وجود اشتراك لهذا المقهى (Subscription.NotFound). يرجى التواصل مع إدارة المنصة لتعيين باقة اشتراك.",
+          )}
+        />
+      )}
+
+      {sub && (
+        <div className="grid gap-6 xl:grid-cols-3">
+          <Section className="xl:col-span-2" icon={BadgeCheck} title={t("Current plan", "الباقة الحالية")}>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-2xl font-bold text-ink">
+                  {sub.planName ?? sub.planCode ?? t("Subscription plan", "باقة الاشتراك")}
+                </p>
+                {sub.planCode && (
+                  <p className="mt-0.5 font-mono text-xs text-muted-foreground" dir="ltr">
+                    {sub.planCode}{sub.planVersionNumber != null ? ` · v${sub.planVersionNumber}` : ""}
+                  </p>
+                )}
+                {sub.price != null && (
+                  <p className="num mt-3 text-xl font-bold">
+                    {num(Number(sub.price))} <span className="text-sm font-normal text-muted-foreground">{sub.currencyCode ?? ""}</span>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <StatusBadge status={String(sub.status).toLowerCase()} label={sub.status} />
+                <StatusBadge status={String(sub.tenantStatus).toLowerCase()} label={sub.tenantStatus} />
+              </div>
             </div>
           </Section>
-        )}
-      </>
-    );
-  }
+
+          <Section icon={CalendarClock} title={t("Current period", "الدورة الحالية")}>
+            <dl className="space-y-2.5 text-sm">
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">{t("Period number", "رقم الدورة")}</dt>
+                <dd className="num font-semibold">{sub.periodNumber != null ? `#${sub.periodNumber}` : "—"}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">{t("Period status", "حالة الدورة")}</dt>
+                <dd>{sub.periodStatus ? <StatusBadge status={String(sub.periodStatus).toLowerCase()} label={sub.periodStatus} /> : "—"}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">{t("Starts", "تبدأ في")}</dt>
+                <dd className="num font-semibold">{sub.startsAt ? date(sub.startsAt) : "—"}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">{t("Ends", "تنتهي في")}</dt>
+                <dd className="num font-semibold">{sub.endsAt ? date(sub.endsAt) : "—"}</dd>
+              </div>
+            </dl>
+          </Section>
+
+          <Section className="xl:col-span-3" icon={History} title={t("Subscription history", "سجل تغييرات الاشتراك")}>
+            <ApiStatusBanner
+              isLoading={histQuery.isLoading}
+              errorMessage={histQuery.error instanceof ApiError && histQuery.error.status !== 404 ? histQuery.error.toUserMessage(lang) : null}
+              onRetry={() => void histQuery.refetch()}
+            />
+            {!histQuery.isLoading && history.length === 0 ? (
+              <EmptyState icon={Receipt} title={t("No subscription history yet", "لا يوجد سجل اشتراك بعد")} />
+            ) : (
+              <ul className="divide-y divide-border text-sm">
+                {history.map((h) => (
+                  <li key={h.id} className="flex flex-wrap items-center gap-3 py-3">
+                    <StatusBadge
+                      status={String(h.toStatus).toLowerCase()}
+                      label={h.fromStatus ? `${h.fromStatus} → ${h.toStatus}` : h.toStatus}
+                    />
+                    {h.periodNumber != null && (
+                      <span className="num text-xs text-muted-foreground">{t("Period", "دورة")} #{h.periodNumber}</span>
+                    )}
+                    {h.reason && <span className="text-sm">{h.reason}</span>}
+                    <span className="num ms-auto text-xs text-muted-foreground">{dateTime(h.occurredAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </div>
+      )}
+    </>
+  );
+}
+
+function DemoOwnerSubscription() {
+  const { t, L, money, date } = useI18n();
+  const { tenant } = useOwnerScope();
+  const [renew, setRenew] = useState(false);
+  const [change, setChange] = useState<string | null>(null);
+
   if (!tenant) return <EmptyState icon={CreditCard} title={t("No subscription found", "لا يوجد اشتراك")} />;
   const plan = DEMO.plans.find((p) => p.id === tenant.planId) ?? DEMO.plans[0];
   const daysLeft = Math.ceil((new Date(tenant.renewsAt).getTime() - Date.now()) / DAY);

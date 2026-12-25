@@ -11,6 +11,7 @@ import {
   postMenuProducts,
   postMenuProductsByIdDeactivate,
   postMenuProductsByIdReactivate,
+  putMenuProductsById,
 } from "../modules/menu.service";
 import {
   postBillsByBillIdClose,
@@ -55,6 +56,7 @@ import type {
   SubmitAssistedOrderRequest,
   UpdateBranchRequest,
   UpdateInventoryItemRequest,
+  UpdateProductRequest,
   UpdateStaffRequest,
 } from "../contracts/swagger.types";
 
@@ -99,6 +101,19 @@ export function useCreateProductMutation(slug: string) {
     mutationFn: (body: CreateProductRequest) => postMenuProducts(slug, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "products") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "categories") });
+    },
+  });
+}
+
+export function useUpdateProductMutation(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateProductRequest }) =>
+      putMenuProductsById(slug, id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "products") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "categories") });
     },
   });
 }
@@ -143,7 +158,10 @@ export function useAcceptOrderMutation(slug: string) {
     mutationFn: (orderId: string) => postOrdersByOrderIdAccept(slug, orderId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "orders") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -155,7 +173,10 @@ export function useRejectOrderMutation(slug: string) {
       postOrdersByOrderIdReject(slug, orderId, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "orders") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -167,6 +188,9 @@ export function useCreateAssistedOrderMutation(slug: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "orders") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -182,6 +206,8 @@ export function useRecordCashPaymentMutation(slug: string) {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "payments") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -194,6 +220,8 @@ export function useCloseBillMutation(slug: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "orders") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
     },
   });
 }
@@ -206,6 +234,9 @@ export function useConfirmPaymentMutation(slug: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "payments") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -217,6 +248,9 @@ export function useRejectPaymentMutation(slug: string) {
       postPaymentsByPaymentIdReject(slug, paymentId, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "payments") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
     },
   });
 }
@@ -228,7 +262,10 @@ export function useChangeRefundStatusMutation(slug: string) {
       postRefundRequestsByRefundRequestIdStatus(slug, refundRequestId, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "payments") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "bills") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -241,6 +278,8 @@ export function useCreateInventoryItemMutation(slug: string) {
     mutationFn: (body: CreateInventoryItemRequest) => postInventory(slug, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-stock") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-alerts") });
     },
   });
 }
@@ -252,6 +291,9 @@ export function useUpdateInventoryItemMutation(slug: string) {
       putInventoryById(slug, id, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-stock") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-alerts") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -263,7 +305,12 @@ export function useReceiveInventoryBatchMutation(slug: string) {
       postInventoryBranchesByBranchIdBatches(slug, branchId, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-stock") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-alerts") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-movements") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }
@@ -275,7 +322,12 @@ export function useRecordStockMovementMutation(slug: string) {
       postBranchesByBranchIdInventoryMovements(slug, branchId, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-stock") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-alerts") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "inventory-movements") });
       qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "dashboard-leakage") });
+      qc.invalidateQueries({ queryKey: queryKeys.tenant.domain(slug, "insights") });
     },
   });
 }

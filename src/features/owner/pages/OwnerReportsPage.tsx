@@ -18,7 +18,7 @@ import { Banknote, ClipboardList, Coins, Receipt, XCircle } from "lucide-react";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { hasTenantPermission, resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantDashboardLeakageQuery, useTenantDashboardQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
+import { useTenantBranchesQuery, useTenantCafeProfileQuery, useTenantDashboardLeakageQuery, useTenantDashboardQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerReportsPage() {
@@ -31,11 +31,13 @@ function ApiOwnerReports() {
   const { t, lang, money, num, pct, hourLabel } = useI18n();
   const slug = getActiveTenantSlug();
   const { key, setKey, range, custom, setCustom } = useRange("30d", "owner-reports-range");
-  const apiRange = useMemo(() => toApiDateRange(range), [range]);
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
   const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canReadProfile = hasTenantPermission(meQ.data, "cafe-profile.manage");
   const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
+  const profileQ = useTenantCafeProfileQuery(slug, canReadProfile);
+  const apiRange = useMemo(() => toApiDateRange(range, profileQ.data?.timezone), [range, profileQ.data?.timezone]);
   const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
   const apiBranchId = useMemo(
     () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branches),

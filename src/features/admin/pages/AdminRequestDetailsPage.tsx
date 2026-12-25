@@ -23,15 +23,182 @@ import {
   useApproveOnboardingMutation,
   useRejectOnboardingMutation,
 } from "@/backend/query/use-api-queries";
-import { ApiError } from "@/backend/errors/api-error";
+import { ApiError, firstFieldError } from "@/backend/errors/api-error";
 
 export function AdminRequestDetailsPage({ id }: { id: string }) {
-  const { t, L, money, dateTime, lang } = useI18n();
-  const data = useData();
   const isApi = resolveDomainSource("admin") === "api";
-  const detailQuery = useAdminOnboardingRequestDetailQuery(id, isApi);
+  if (isApi) return <ApiAdminRequestDetails id={id} />;
+  return <DemoAdminRequestDetails id={id} />;
+}
+
+function ApiAdminRequestDetails({ id }: { id: string }) {
+  const { t, lang, dateTime } = useI18n();
+  const detailQuery = useAdminOnboardingRequestDetailQuery(id, true);
   const approveMut = useApproveOnboardingMutation();
   const rejectMut = useRejectOnboardingMutation();
+
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectErr, setRejectErr] = useState<string | null>(null);
+
+  const errMsg = detailQuery.error instanceof ApiError
+    ? detailQuery.error.toUserMessage(lang)
+    : detailQuery.isError
+      ? t("Could not load request details.", "تعذر تحميل تفاصيل الطلب.")
+      : null;
+  const d = detailQuery.data;
+  const canReview = d ? /pending|submitted|review|awaiting/i.test(String(d.state)) : false;
+
+  const submitReject = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = rejectReason.trim();
+    if (!trimmed) {
+      setRejectErr(t("Please enter a rejection reason.", "يرجى إدخال سبب الرفض."));
+      return;
+    }
+    setRejectErr(null);
+    rejectMut.mutate(
+      { id, body: { requestId: id, reason: trimmed } },
+      {
+        onSuccess: () => {
+          toast.success(t("Request rejected", "تم رفض الطلب"));
+          setRejectOpen(false);
+          setRejectReason("");
+        },
+        onError: (err) => {
+          const detail =
+            firstFieldError(err, "reason", "requestId") ??
+            (err instanceof ApiError ? err.toUserMessage(lang) : t("Rejection failed", "فشل الرفض"));
+          setRejectErr(detail);
+        },
+      },
+    );
+  };
+
+  return (
+    <>
+      <Button asChild variant="ghost" size="sm" className="mb-3 -ms-2">
+        <Link to="/admin/requests">
+          <ArrowLeft className="flip-rtl" />
+          {t("All requests", "كل الطلبات")}
+        </Link>
+      </Button>
+      <ApiStatusBanner isLoading={detailQuery.isLoading} errorMessage={errMsg} onRetry={() => void detailQuery.refetch()} />
+      {d && (
+        <>
+          <PageHeader
+            title={d.cafeName}
+            eyebrow={<StatusBadge status={String(d.state).toLowerCase()} label={d.state} />}
+            description={`${d.ownerFullName} · ${d.ownerEmail}`}
+            actions={
+              canReview ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    className="text-destructive hover:bg-danger-soft hover:text-destructive"
+                    disabled={approveMut.isPending || rejectMut.isPending}
+                    onClick={() => {
+                      setRejectReason("");
+                      setRejectErr(null);
+                      setRejectOpen(true);
+                    }}
+                  >
+                    <X />
+                    {t("Reject", "رفض")}
+                  </Button>
+                  <Button
+                    variant="success"
+                    disabled={approveMut.isPending || rejectMut.isPending}
+                    onClick={() =>
+                      approveMut.mutate(id, {
+                        onSuccess: () => toast.success(t("Request approved", "تم اعتماد الطلب")),
+                        onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Approval failed", "فشل الاعتماد")),
+                      })
+                    }
+                  >
+                    {approveMut.isPending ? <Loader2 className="animate-spin" /> : <Check />}
+                    {t("Approve", "اعتماد")}
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          />
+
+          <div className="grid gap-6 xl:grid-cols-3">
+            <Section className="xl:col-span-2" title={t("Business & owner information", "بيانات المقهى والمالك")}>
+              <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                <div><dt className="text-xs text-muted-foreground">{t("Owner name", "اسم المالك")}</dt><dd className="mt-0.5 font-semibold">{d.ownerFullName}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">{t("Email", "البريد الإلكتروني")}</dt><dd className="mt-0.5 font-semibold" dir="ltr">{d.ownerEmail}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">{t("Phone", "الهاتف")}</dt><dd className="mt-0.5 font-semibold" dir="ltr">{d.ownerPhoneNumber ?? "—"}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">{t("Tenant slug", "معرف المقهى")}</dt><dd className="mt-0.5 font-mono text-xs font-semibold" dir="ltr">{d.tenantSlug}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">{t("Submitted", "تاريخ التقديم")}</dt><dd className="num mt-0.5 font-semibold">{dateTime(d.createdAt)}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">{t("Reviewed at", "تاريخ المراجعة")}</dt><dd className="num mt-0.5 font-semibold">{d.reviewedAt ? dateTime(d.reviewedAt) : "—"}</dd></div>
+              </dl>
+            </Section>
+
+            <div className="space-y-6">
+              <Section title={t("Plan & payment", "الباقة والدفع")}>
+                <dl className="space-y-2.5 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted-foreground">{t("Plan key", "الباقة")}</dt>
+                    <dd className="font-semibold">{d.planKey} (v{d.planVersionNumber})</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted-foreground">{t("Payment status", "حالة الدفع")}</dt>
+                    <dd>{d.paymentStatus ? <StatusBadge status={String(d.paymentStatus).toLowerCase()} label={d.paymentStatus} /> : "—"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted-foreground">{t("Paid at", "تاريخ الدفع")}</dt>
+                    <dd className="num text-xs font-semibold">{d.paidAt ? dateTime(d.paidAt) : "—"}</dd>
+                  </div>
+                </dl>
+              </Section>
+
+              {d.rejectionReason && (
+                <Section title={t("Rejection reason", "سبب الرفض")}>
+                  <p className="text-sm">{d.rejectionReason}</p>
+                </Section>
+              )}
+            </div>
+          </div>
+
+          <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+            <DialogContent className="rounded-2xl sm:max-w-md">
+              <DialogHeader className="text-start">
+                <DialogTitle>{t("Reject onboarding request", "رفض طلب الانضمام")}</DialogTitle>
+                <DialogDescription>
+                  {t("Provide a clear reason for rejecting this café registration.", "أدخل سببًا واضحًا لرفض طلب تسجيل هذا المقهى.")}
+                </DialogDescription>
+              </DialogHeader>
+              <form className="space-y-4" onSubmit={submitReject}>
+                <Field label={t("Rejection reason", "سبب الرفض")} required error={rejectErr ?? undefined}>
+                  <Textarea
+                    rows={4}
+                    value={rejectReason}
+                    onChange={(e) => { setRejectReason(e.target.value); setRejectErr(null); }}
+                    placeholder={t("Explain what is missing or invalid…", "وضّح البيانات الناقصة أو غير الصالحة…")}
+                    autoFocus
+                  />
+                </Field>
+                <DialogFooter className="gap-2">
+                  <Button type="button" variant="outline" onClick={() => setRejectOpen(false)}>{t("Cancel", "إلغاء")}</Button>
+                  <Button type="submit" variant="destructive" disabled={rejectMut.isPending}>
+                    {rejectMut.isPending ? <Loader2 className="animate-spin" /> : <X />}
+                    {t("Confirm rejection", "تأكيد الرفض")}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+    </>
+  );
+}
+
+function DemoAdminRequestDetails({ id }: { id: string }) {
+  const { t, L, money, dateTime } = useI18n();
+  const data = useData();
   const req = data.requests.find((r) => r.id === id);
   const [approveOpen, setApproveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -39,47 +206,6 @@ export function AdminRequestDetailsPage({ id }: { id: string }) {
   const [reason, setReason] = useState(DEMO.rejectionReasons[0].en);
   const [custom, setCustom] = useState("");
   const [reasonErr, setReasonErr] = useState("");
-
-  if (isApi) {
-    const errMsg = detailQuery.error instanceof ApiError ? detailQuery.error.toUserMessage(lang) : detailQuery.isError ? t("Could not load request details.", "تعذر تحميل تفاصيل الطلب.") : null;
-    const d = detailQuery.data;
-    return (
-      <>
-        <Button asChild variant="ghost" size="sm" className="mb-3 -ms-2"><Link to="/admin/requests"><ArrowLeft className="flip-rtl" />{t("All requests", "كل الطلبات")}</Link></Button>
-        <ApiStatusBanner isLoading={detailQuery.isLoading} errorMessage={errMsg} onRetry={() => void detailQuery.refetch()} />
-        {d && (
-          <>
-            <PageHeader title={d.cafeName} description={`${d.ownerFullName} · ${d.ownerEmail}`} />
-            <Section title={t("Request status", "حالة الطلب")}>
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-1 text-sm">
-                  <p><span className="text-muted-foreground">{t("Slug", "المعرف")}:</span> <b dir="ltr">{d.tenantSlug}</b></p>
-                  <p><span className="text-muted-foreground">{t("Status", "الحالة")}:</span> <StatusBadge status={String(d.state)} /></p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    disabled={approveMut.isPending}
-                    onClick={() => approveMut.mutate(id, { onSuccess: () => toast.success(t("Request approved", "تم اعتماد الطلب")), onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Approval failed", "فشل الاعتماد")) })}
-                  >
-                    {approveMut.isPending ? <Loader2 className="animate-spin" /> : <Check />}
-                    {t("Approve", "اعتماد")}
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={rejectMut.isPending}
-                    onClick={() => rejectMut.mutate({ id, body: { requestId: id, reason: reason || custom } }, { onSuccess: () => toast.success(t("Request rejected", "تم رفض الطلب")), onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Rejection failed", "فشل الرفض")) })}
-                  >
-                    <X />
-                    {t("Reject", "رفض")}
-                  </Button>
-                </div>
-              </div>
-            </Section>
-          </>
-        )}
-      </>
-    );
-  }
 
   if (!req) return <p className="text-muted-foreground">{t("Request not found.", "الطلب غير موجود.")}</p>;
   const plan = DEMO.plans.find((p) => p.id === req.planId)!;

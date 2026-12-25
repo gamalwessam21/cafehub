@@ -15,7 +15,7 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
 import { hasTenantPermission, resolveOptionalBranchId, toApiDateRange, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantInsightsQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
+import { useTenantBranchesQuery, useTenantCafeProfileQuery, useTenantInsightsQuery, useTenantMeQuery } from "@/backend/query/use-api-queries";
 import { ApiError } from "@/backend/errors/api-error";
 
 export function OwnerInsightsPage() {
@@ -28,11 +28,13 @@ function ApiOwnerInsights() {
   const { t, time, lang } = useI18n();
   const slug = getActiveTenantSlug();
   const { key, setKey, range, custom, setCustom } = useRange("7d", "owner-insights-range");
-  const apiRange = useMemo(() => toApiDateRange(range), [range]);
   const [branchFilter] = useSelectedBranchFilter(slug);
   const meQ = useTenantMeQuery(slug, true);
   const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
+  const canReadProfile = hasTenantPermission(meQ.data, "cafe-profile.manage");
   const branchesQ = useTenantBranchesQuery(slug, canReadBranches);
+  const profileQ = useTenantCafeProfileQuery(slug, canReadProfile);
+  const apiRange = useMemo(() => toApiDateRange(range, profileQ.data?.timezone), [range, profileQ.data?.timezone]);
   const apiBranchId = useMemo(
     () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branchesQ.data?.items ?? []),
     [meQ.data?.branchId, branchFilter, branchesQ.data?.items],

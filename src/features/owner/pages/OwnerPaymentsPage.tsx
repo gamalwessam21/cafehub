@@ -7,6 +7,7 @@ import { StatCard } from "@/shared/components/ui/StatCard";
 import { StatusBadge } from "@/shared/components/ui/StatusBadge";
 import { SearchInput } from "@/shared/components/ui/SearchInput";
 import { EmptyState } from "@/shared/components/ui/EmptyState";
+import { Field } from "@/shared/components/ui/Field";
 import { Pager, usePaged } from "@/shared/components/ui/Pager";
 import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { DemoTag } from "@/shared/components/brand/DemoTag";
@@ -14,7 +15,8 @@ import { ReceiptView } from "@/components/orders/Receipt";
 import { RangeTabs } from "../components/RangeTabs";
 import { useOwnerScope, useRange } from "../hooks/scope";
 import { Button } from "@/shared/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/shared/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
+import { Textarea } from "@/shared/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/components/ui/select";
 import { Switch } from "@/shared/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/components/ui/tabs";
@@ -26,130 +28,205 @@ import { ApiStatusBanner } from "@/shared/components/ui/ApiStatusBanner";
 import { BranchFilter } from "../components/BranchFilter";
 import { resolveDomainSource } from "@/backend/config/data-source.config";
 import { getActiveTenantSlug } from "@/backend/tenant/tenant-context";
-import { hasTenantPermission, resolveRequiredBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
-import { useTenantBranchesQuery, useTenantMeQuery, useTenantPaymentsQuery } from "@/backend/query/use-api-queries";
+import { hasTenantPermission, resolveOptionalBranchId, useSelectedBranchFilter } from "@/backend/tenant/branch-context";
+import {
+  useTenantBranchesQuery,
+  useTenantMeQuery,
+  useTenantPaymentsMultiBranchQuery,
+  useTenantPaymentsQuery,
+} from "@/backend/query/use-api-queries";
 import { useConfirmPaymentMutation, useRejectPaymentMutation } from "@/backend/query/use-api-mutations";
-import { ApiError } from "@/backend/errors/api-error";
+import { ApiError, firstFieldError } from "@/backend/errors/api-error";
 
 export function OwnerPaymentsPage() {
-  const { t, money, num, time, lang } = useI18n();
-  const { data, cafe, branchId } = useOwnerScope();
   const isApi = resolveDomainSource("owner") === "api";
+  if (isApi) return <ApiOwnerPayments />;
+  return <DemoOwnerPayments />;
+}
+
+function ApiOwnerPayments() {
+  const { t, money, time, lang } = useI18n();
   const slug = getActiveTenantSlug();
   const [branchFilter] = useSelectedBranchFilter(slug);
-  const meQ = useTenantMeQuery(slug, isApi);
+  const meQ = useTenantMeQuery(slug, true);
   const canReadBranches = hasTenantPermission(meQ.data, "branches.read");
-  const branchesQ = useTenantBranchesQuery(slug, isApi && !meQ.data?.branchId && canReadBranches);
-  const apiBranchId = useMemo(
-    () => meQ.data?.branchId ?? resolveRequiredBranchId(branchFilter, branchesQ.data?.items ?? []),
-    [meQ.data?.branchId, branchFilter, branchesQ.data?.items],
+  const branchesQ = useTenantBranchesQuery(slug, !meQ.data?.branchId && canReadBranches);
+  const branches = useMemo(() => branchesQ.data?.items ?? [], [branchesQ.data?.items]);
+  const singleBranchId = useMemo(
+    () => meQ.data?.branchId ?? resolveOptionalBranchId(branchFilter, branches) ?? null,
+    [meQ.data?.branchId, branchFilter, branches],
   );
-  const paymentsQuery = useTenantPaymentsQuery(slug, apiBranchId, isApi);
+  const allBranchIds = useMemo(() => branches.map((b) => b.id).filter(Boolean), [branches]);
+  const useMulti = !singleBranchId && allBranchIds.length > 0;
+
+  const singleQ = useTenantPaymentsQuery(slug, singleBranchId, Boolean(singleBranchId));
+  const multiQ = useTenantPaymentsMultiBranchQuery(slug, allBranchIds, useMulti);
   const confirmMut = useConfirmPaymentMutation(slug ?? "");
   const rejectMut = useRejectPaymentMutation(slug ?? "");
+
+  const [rejectTarget, setRejectTarget] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectErr, setRejectErr] = useState<string | null>(null);
+
+  const isLoading = branchesQ.isLoading || (singleBranchId ? singleQ.isLoading : useMulti ? multiQ.isLoading : false);
+  const activeErr = branchesQ.error ?? (singleBranchId ? singleQ.error : multiQ.error);
+  const errMsg = !slug
+    ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
+    : activeErr instanceof ApiError
+      ? activeErr.toUserMessage(lang)
+      : activeErr
+        ? t("Failed to load payments.", "تعذر تحميل المدفوعات.")
+        : null;
+
+  const apiPayments = singleBranchId ? (singleQ.data?.items ?? []) : (multiQ.data?.items ?? []);
+  const failedBranches = !singleBranchId ? (multiQ.data?.failedBranchIds ?? []) : [];
+  const noBranchYet = !branchesQ.isLoading && !branchesQ.isError && !singleBranchId && allBranchIds.length === 0;
+  const branchName = (id?: string) => (id ? (branches.find((b) => b.id === id)?.name ?? id) : undefined);
+
+  return (
+    <>
+      <PageHeader
+        title={t("Payments & receipts", "المدفوعات والإيصالات")}
+        description={t("Live payments from CafeHub backend across your authorized branches.", "المدفوعات المباشرة من خادم CafeHub عبر فروعك المصرح بها.")}
+        actions={!meQ.data?.branchId && canReadBranches ? <BranchFilter className="h-10 w-auto min-w-44 gap-2 rounded-xl" /> : undefined}
+      />
+      <ApiStatusBanner
+        isLoading={isLoading}
+        errorMessage={errMsg}
+        onRetry={() => void (singleBranchId ? singleQ.refetch() : useMulti ? multiQ.refetch() : branchesQ.refetch())}
+      />
+      {failedBranches.length > 0 && (
+        <div className="mb-4 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-xs text-warning">
+          {t(
+            `Could not load payments for ${failedBranches.length} branch(es): ${failedBranches.map((b) => branchName(b)).join(", ")}.`,
+            `تعذر تحميل المدفوعات لـ ${failedBranches.length} فرع/فروع: ${failedBranches.map((b) => branchName(b)).join("، ")}.`,
+          )}
+        </div>
+      )}
+      {noBranchYet ? (
+        <EmptyState
+          icon={Wallet}
+          title={t("No branch available", "لا يوجد فرع متاح")}
+          description={t("Create or assign a branch first to view branch payments.", "أنشئ فرعًا أو اربط المستخدم بفرع لعرض المدفوعات.")}
+        />
+      ) : !isLoading && !activeErr && apiPayments.length === 0 ? (
+        <EmptyState icon={Wallet} title={t("No payments recorded", "لا توجد مدفوعات مسجلة")} />
+      ) : (
+        <div className="surface-card divide-y">
+          {apiPayments.map((p) => {
+            const isPending = /pending|awaiting/i.test(String(p.status));
+            const rowBranch = "branchId" in p ? (p as { branchId?: string }).branchId : singleBranchId ?? undefined;
+            return (
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div className="space-y-0.5">
+                  <p className="font-semibold">
+                    {p.method} · <span className="num">{money(Number(p.amount))}</span>
+                    {p.claimedAmount != null && Number(p.claimedAmount) !== Number(p.amount) && (
+                      <span className="ms-2 text-xs text-muted-foreground">
+                        ({t("Claimed", "المُعلن")}: <span className="num">{money(Number(p.claimedAmount))}</span>)
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {!singleBranchId && rowBranch ? `${branchName(rowBranch)} · ` : ""}
+                    {time(p.createdAt)}
+                    {p.confirmedAt ? ` · ${t("Confirmed", "تأكدت")} ${time(p.confirmedAt)}` : ""}
+                    {p.note ? ` · ${p.note}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={String(p.status).toLowerCase()} label={p.status} />
+                  {slug && isPending && (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={confirmMut.isPending || rejectMut.isPending}
+                        onClick={() =>
+                          confirmMut.mutate(
+                            { paymentId: p.id, body: { amount: Number(p.claimedAmount ?? p.amount) } },
+                            {
+                              onSuccess: () => toast.success(t("Payment confirmed", "تم تأكيد الدفع")),
+                              onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Confirm failed", "فشل التأكيد")),
+                            },
+                          )
+                        }
+                      >
+                        <CheckCircle2 className="size-4" />
+                        {t("Confirm", "تأكيد")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={confirmMut.isPending || rejectMut.isPending}
+                        onClick={() => {
+                          setRejectTarget(p.id);
+                          setRejectReason("");
+                          setRejectErr(null);
+                        }}
+                      >
+                        {t("Reject", "رفض")}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Dialog open={!!rejectTarget} onOpenChange={(o) => !o && setRejectTarget(null)}>
+        <DialogContent className="rounded-2xl sm:max-w-md">
+          <DialogHeader className="text-start">
+            <DialogTitle>{t("Reject payment", "رفض الدفعة")}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!rejectTarget) return;
+              const reason = rejectReason.trim();
+              if (!reason) {
+                setRejectErr(t("Please enter a reason.", "يرجى إدخال سبب الرفض."));
+                return;
+              }
+              setRejectErr(null);
+              rejectMut.mutate(
+                { paymentId: rejectTarget, body: { reason } },
+                {
+                  onSuccess: () => {
+                    toast.success(t("Payment rejected", "تم رفض الدفع"));
+                    setRejectTarget(null);
+                  },
+                  onError: (err) => {
+                    setRejectErr(
+                      firstFieldError(err, "reason") ??
+                        (err instanceof ApiError ? err.toUserMessage(lang) : t("Reject failed", "فشل الرفض")),
+                    );
+                  },
+                },
+              );
+            }}
+          >
+            <Field label={t("Reason", "السبب")} required error={rejectErr ?? undefined}>
+              <Textarea value={rejectReason} onChange={(e) => { setRejectReason(e.target.value); setRejectErr(null); }} autoFocus />
+            </Field>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setRejectTarget(null)}>{t("Cancel", "إلغاء")}</Button>
+              <Button type="submit" variant="destructive" disabled={rejectMut.isPending}>{t("Confirm reject", "تأكيد الرفض")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function DemoOwnerPayments() {
+  const { t, money, num } = useI18n();
+  const { data, cafe, branchId } = useOwnerScope();
   const { key, setKey, range, custom, setCustom } = useRange("7d", "owner-payments-range");
   const split = useMemo(() => paymentSplit(data, cafe.id, range, branchId), [data, cafe.id, range, branchId]);
-
-  if (isApi) {
-    const errMsg = !slug
-      ? t("Active café slug is missing. Please sign in again.", "معرف المقهى غير متوفر. يرجى تسجيل الدخول مجددًا.")
-      : branchesQ.error instanceof ApiError
-        ? branchesQ.error.toUserMessage(lang)
-        : paymentsQuery.error instanceof ApiError
-          ? paymentsQuery.error.toUserMessage(lang)
-          : paymentsQuery.isError
-            ? t("Failed to load payments.", "تعذر تحميل المدفوعات.")
-            : null;
-    const apiPayments = paymentsQuery.data?.items ?? [];
-    const noBranchYet = !branchesQ.isLoading && !branchesQ.isError && !apiBranchId;
-    return (
-      <>
-        <PageHeader
-          title={t("Payments & receipts", "المدفوعات والإيصالات")}
-          description={t("Live payments from CafeHub backend.", "المدفوعات المباشرة من خادم CafeHub.")}
-          actions={<BranchFilter className="h-10 w-auto min-w-44 gap-2 rounded-xl" />}
-        />
-        <ApiStatusBanner
-          isLoading={branchesQ.isLoading || (Boolean(apiBranchId) && paymentsQuery.isLoading)}
-          errorMessage={errMsg}
-          onRetry={() => void (apiBranchId ? paymentsQuery.refetch() : branchesQ.refetch())}
-        />
-        {noBranchYet ? (
-          <EmptyState
-            icon={Wallet}
-            title={t("No branch found", "لا يوجد فرع بعد")}
-            description={t("Create a branch first to view branch payments.", "أنشئ فرعًا أولًا لعرض مدفوعات الفرع.")}
-          />
-        ) : !paymentsQuery.isLoading && !paymentsQuery.isError && apiPayments.length === 0 ? (
-          <EmptyState icon={Wallet} title={t("No payments recorded", "لا توجد مدفوعات مسجلة")} />
-        ) : (
-          <div className="surface-card divide-y">
-            {apiPayments.map((p) => {
-              const isPending = /pending|awaiting/i.test(String(p.status));
-              return (
-                <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                  <div className="space-y-0.5">
-                    <p className="font-semibold">
-                      {p.method} · <span className="num">{money(Number(p.amount))}</span>
-                      {p.claimedAmount != null && Number(p.claimedAmount) !== Number(p.amount) && (
-                        <span className="ms-2 text-xs text-muted-foreground">
-                          ({t("Claimed", "المُعلن")}: <span className="num">{money(Number(p.claimedAmount))}</span>)
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {time(p.createdAt)}
-                      {p.confirmedAt ? ` · ${t("Confirmed", "تأكدت")} ${time(p.confirmedAt)}` : ""}
-                      {p.note ? ` · ${p.note}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusBadge status={String(p.status)} />
-                    {slug && isPending && (
-                      <>
-                        <Button
-                          size="sm"
-                          disabled={confirmMut.isPending || rejectMut.isPending}
-                          onClick={() =>
-                            confirmMut.mutate(
-                              { paymentId: p.id, body: { amount: Number(p.claimedAmount ?? p.amount) } },
-                              {
-                                onSuccess: () => toast.success(t("Payment confirmed", "تم تأكيد الدفع")),
-                                onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Confirm failed", "فشل التأكيد")),
-                              },
-                            )
-                          }
-                        >
-                          <CheckCircle2 className="size-4" />
-                          {t("Confirm", "تأكيد")}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={confirmMut.isPending || rejectMut.isPending}
-                          onClick={() =>
-                            rejectMut.mutate(
-                              { paymentId: p.id, body: { reason: "Rejected by owner" } },
-                              {
-                                onSuccess: () => toast.success(t("Payment rejected", "تم رفض الدفع")),
-                                onError: (e) => toast.error(e instanceof ApiError ? e.toUserMessage(lang) : t("Reject failed", "فشل الرفض")),
-                              },
-                            )
-                          }
-                        >
-                          {t("Reject", "رفض")}
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </>
-    );
-  }
   return (
     <>
       <PageHeader
@@ -216,7 +293,6 @@ function Ledger({ from, to }: { from: number; to: number }) {
       </div>
       {rows.length === 0 ? <EmptyState icon={Wallet} title={t("No payment records match", "لا سجلات دفع مطابقة")} description={t("Change the filters or the date range.", "غيّر عوامل التصفية أو الفترة.")} /> : (
         <>
-          {/* Desktop table */}
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead><tr className="border-b border-border text-start text-xs text-muted-foreground">
@@ -243,7 +319,6 @@ function Ledger({ from, to }: { from: number; to: number }) {
               </tbody>
             </table>
           </div>
-          {/* Mobile cards */}
           <ul className="space-y-2 md:hidden">
             {rows.map(({ p, o }) => (
               <li key={p.id} className="rounded-xl border border-border p-3">
@@ -352,7 +427,6 @@ function PrintStatus() {
   );
 }
 
-/** Payment-record status (pending = awaiting confirmation), distinct from order status wording. */
 function PayStatus({ status }: { status: string }) {
   const { t } = useI18n();
   return <StatusBadge status={status} label={status === "pending" ? t("Awaiting confirmation", "بانتظار التأكيد") : undefined} />;
